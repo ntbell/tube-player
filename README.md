@@ -83,7 +83,7 @@ sudo bash tools/pi-dev-access.sh                             # lets your user de
 Then deploy the app from your computer (next section) and open http://tube.local.
 
 **USB drive** (ext4): add
-`UUID=<uuid>  /mnt/usb  ext4  defaults,noatime,nofail,x-systemd.device-timeout=10s  0  2` to `/etc/fstab`. Then:
+`UUID=<uuid>  /mnt/usb  ext4  defaults,noatime,nofail,x-systemd.device-timeout=60s  0  2` to `/etc/fstab`. Then:
 
 ```sh
 sudo mount /mnt/usb && sudo mkdir /mnt/usb/tube && sudo chown tube: /mnt/usb/tube
