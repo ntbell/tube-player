@@ -35,6 +35,10 @@ from tube.store import Store  # noqa: E402
 
 PORT = 18080
 BASE = f"http://127.0.0.1:{PORT}"
+# On a Raspberry Pi (ARM), convert with the hardware encoder like the real config and allow far longer
+# waits: a Pi Zero needs ~2 min to convert a 3 s 720p clip with libx264, ~30 s with h264_v4l2m2m.
+ON_PI = os.uname().machine.startswith(("arm", "aarch64"))
+SLOW = 15 if ON_PI else 1
 tmp = tempfile.mkdtemp(prefix="tube-test-")
 passed = 0
 
@@ -84,6 +88,8 @@ file_cfg = {"bind": "127.0.0.1", "port": PORT, "password": "pw", "data_dir": os.
             "storage": [{"name": "USB", "path": os.path.join(tmp, "usb"), "min_free_gb": 0},
                         {"name": "SD", "path": os.path.join(tmp, "sd"), "min_free_gb": 0}],
             "player": {"type": "mock"}, "youtube": {"yt_dlp": fake}}
+if ON_PI:
+    file_cfg["transcode"] = {"video_args": ["-c:v", "h264_v4l2m2m", "-b:v", "3M"]}
 json.dump(file_cfg, open(cfg_path, "w"))
 cfg = config.load(cfg_path)
 os.makedirs(cfg["data_dir"])
@@ -150,7 +156,7 @@ def status():
 
 
 def wait(cond, label, timeout=60):
-    end = time.time() + timeout
+    end = time.time() + timeout * SLOW
     while time.time() < end:
         if cond():
             return
