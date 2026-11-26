@@ -3,6 +3,7 @@
 #   .\tools\deploy.ps1 -NoBuild   # skip the Rust build (Python/shader changes only)
 # Needs: ssh alias "pi" (key login), and tools/pi-dev-access.sh run once on the Pi.
 # The previous app is kept on the Pi as /opt/tube/tube.prev and /opt/tube/bin/tube-render.prev.
+# With the read-only SD card (tools/pi-readonly.sh) the deploy is saved to the card and the Pi reboots.
 param([switch]$NoBuild)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -38,8 +39,12 @@ rm -rf /opt/tube/render/shaders && mv /opt/tube/render/shaders.new /opt/tube/ren
 rm -rf /opt/tube/tube.new && mkdir /opt/tube/tube.new && tar -xzf app.tgz -C /opt/tube/tube.new --strip-components=1
 rm -rf /opt/tube/tube.prev && mv /opt/tube/tube /opt/tube/tube.prev && mv /opt/tube/tube.new /opt/tube/tube
 find /opt/tube/tube /opt/tube/render /opt/tube/bin -user "$(id -un)" -exec chmod g+rwX,o+rX {} +
-# Read-only SD card (tools/pi-readonly.sh): the copy above lives in RAM until it's saved to the card.
-if grep -q "overlayroot=tmpfs" /proc/cmdline; then sudo -n /usr/local/sbin/tube-persist; fi
+if grep -q "overlayroot=tmpfs" /proc/cmdline; then
+    # Read-only SD card (tools/pi-readonly.sh): the copy above lives in RAM; save it to the card and
+    # reboot (the card can only go read-only again after a reboot).
+    sudo -n /usr/local/sbin/tube-persist --reboot
+    exit 0
+fi
 sudo -n systemctl restart tube
 sleep 4
 echo "tube service: $(systemctl is-active tube)"

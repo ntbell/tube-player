@@ -5,7 +5,8 @@
 #   - tube's own data (settings, schedule, clip list, thumbnails) moves to the USB drive, which
 #     already holds the clips and YouTube cache: /mnt/usb/tube/state, mounted at /var/lib/tube.
 #     tube won't start without the USB drive.
-#   - tube-persist copies a deploy (/opt/tube, /etc/tube) onto the SD card itself; deploy.ps1 runs it.
+#   - tube-persist copies a deploy (/opt/tube, /etc/tube) onto the SD card itself, then reboots;
+#     deploy.ps1 runs it (sudoers lets <your-user> run it without a password).
 # Takes effect after a reboot. Undo:  sudo mount -o remount,rw /boot/firmware, delete
 # "overlayroot=tmpfs:recurse=0 " from /boot/firmware/cmdline.txt, reboot; then (now writable) remove the
 # /var/lib/tube line from /etc/fstab, copy /mnt/usb/tube/state back, and drop ",ro" for /boot/firmware.
@@ -45,8 +46,17 @@ cat > /usr/local/sbin/tube-persist <<'EOF'
 set -e
 LOWER=/media/root-ro
 grep -q "overlayroot=tmpfs" /proc/cmdline && mountpoint -q "$LOWER" || { echo "tube-persist: overlay off, nothing to do"; exit 0; }
+readonly_again() {
+    sync
+    if mount -o remount,ro "$LOWER" 2>/dev/null; then
+        return 0
+    fi
+    # A running program still has replaced files open (deploy.ps1 restarts tube first to avoid this).
+    echo "tube-persist: WARNING: the SD card stays writable until the next reboot (old files still open)"
+    return 1
+}
 mount -o remount,rw "$LOWER"
-trap 'sync; mount -o remount,ro "$LOWER"' EXIT
+trap 'readonly_again || true' EXIT
 for d in /opt/tube /etc/tube; do
     rm -rf "$LOWER$d.new"
     cp -a "$d" "$LOWER$d.new"
@@ -55,7 +65,17 @@ for d in /opt/tube /etc/tube; do
     mv "$LOWER$d.new" "$LOWER$d"
     rm -rf "$LOWER$d.old"
 done
+trap - EXIT
 echo "tube-persist: saved /opt/tube and /etc/tube to the SD card"
+if [ "${1:-}" = "--reboot" ]; then
+    # The overlay pins every replaced file it had read, so the card can't go read-only again
+    # until a reboot; rebooting also starts the new version cleanly.
+    sync
+    echo "tube-persist: rebooting (back in about a minute and a half)"
+    systemctl reboot
+    exit 0
+fi
+readonly_again || true
 EOF
 chmod 755 /usr/local/sbin/tube-persist
 if ! grep -q tube-persist /etc/sudoers.d/tube-dev 2>/dev/null; then
