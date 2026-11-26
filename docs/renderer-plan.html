@@ -108,7 +108,7 @@ a { color: var(--accent); }
     <div class="eyebrow">tube-player · Pi Zero W · renderer rewrite</div>
     <h1>tube-render: a Rust video renderer with live GPU effects</h1>
     <p class="lede">mpv cannot run the 13 knob effects (17 in total) on the Pi Zero's VC4 GPU, and plain playback already costs 85% of the single CPU core. This plan replaces mpv with a small Rust program that decodes in hardware, displays frames with no copies, and draws every effect in one OpenGL ES 2.0 pass. The Python app stays as it is.</p>
-    <div class="meta"><span>Drafted 2026-11-25</span><span>Estimate: 3–5 working days</span><span>Status: M0 done · next M1 (display)</span></div>
+    <div class="meta"><span>Drafted 2026-11-25</span><span>Estimate: 3–5 working days</span><span>Status: M0–M1 done · next M2 (decode)</span></div>
   </header>
 
   <nav class="index" aria-label="Index">
@@ -243,7 +243,7 @@ a { color: var(--accent); }
           <p class="done"><b>Done when:</b> the ARMv6 binary runs on the Pi. <span class="pill yes">done 2026-11-25</span> 300 KB binary, tagged ARMv6 + VFPv2, runs on the Pi. cargo-zigbuild comes from pipx (building it needs MSVC tools); Rust uses the GNU host toolchain.</p></li>
         <li><div class="mhead"><span class="mid">M1</span><h3>Display</h3></div>
           <p>Open DRM, choose the connector mode, GBM surface, EGL context, GLES2 clear-and-flip loop at vsync.</p>
-          <p class="done"><b>Done when:</b> the screen cycles colours at a steady rate and idle CPU is measured.</p></li>
+          <p class="done"><b>Done when:</b> the screen cycles colours at a steady rate and idle CPU is measured. <span class="pill yes">done 2026-11-25</span> 59.9 fps vsynced; colour fill costs 11.2% CPU at 1920×1080 and 8.4% at 800×600. The screen marks no preferred mode, so the first one (1920×1080) was being picked, by mpv too.</p></li>
         <li><div class="mhead"><span class="mid">M2</span><h3>Decode, zero-copy</h3></div>
           <p>MP4 reader, V4L2 decoder setup (formats, buffers, source-change event), dma-buf export, EGLImage import, PTS pacing, seamless loop. Tested with both clip types (800×600 High, 854×480 Main).</p>
           <p class="done"><b>Done when:</b> clips play at the right speed with 0 dropped frames over 5 minutes and CPU is far below mpv's 85%.</p></li>
@@ -295,7 +295,7 @@ a { color: var(--accent); }
     <section id="decisions">
       <div class="sec-head"><h2>Open decisions</h2><span class="tag">none block M0–M2</span></div>
       <ul>
-        <li><b>Screen mode:</b> what resolution does the 4:3 screen take? Needed for M1; the renderer will list the modes the connector offers.</li>
+        <li><b>Screen mode:</b> the screen offers 23 modes from 640×480 to 1920×1080 and marks none as preferred, so mpv (and tube-render by default) picked 1920×1080: about 4.3× the pixels of an 800×600 clip on every frame. Plan: default to 800×600@60 (matches the clips, no scaling) unless the panel's native resolution turns out to be different. Configurable as <code>--mode</code>.</li>
         <li><b>Display power:</b> <code>vcgencmd display_power</code> doesn't work under KMS (README item 5). tube-render could switch the screen off itself with the KMS <code>DPMS</code> property, replacing the display commands.</li>
         <li><b>YouTube codec:</b> require H.264 in yt-dlp, or convert non-H.264 downloads?</li>
       </ul>

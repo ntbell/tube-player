@@ -296,7 +296,13 @@ fn pick_mode(modes: &[ModeInfo], want: Option<ModeWant>) -> Result<ModeInfo, Str
                 format!("the screen has no {}x{} mode; it offers: {}", w.w, w.h, all.join(", "))
             });
     }
-    Ok(*modes.iter().find(|m| m.preferred()).unwrap_or(&modes[0]))
+    // Clips are converted to 800x600, so that mode needs no scaling at all. This screen marks no
+    // preferred mode, and falling back to the first one meant rendering 1920x1080 (4.3x the pixels).
+    Ok(*modes
+        .iter()
+        .find(|m| m.hdisplay == 800 && m.vdisplay == 600 && m.vrefresh == 60)
+        .or_else(|| modes.iter().find(|m| m.preferred()))
+        .unwrap_or(&modes[0]))
 }
 
 #[allow(dead_code)]
