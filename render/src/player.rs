@@ -7,6 +7,7 @@ use std::time::Instant;
 use crate::effects::Effects;
 use crate::egl::Display;
 use crate::playback::{Playback, Step};
+use crate::screen::Screen;
 
 /// Effects in the panel's order (tube/effects.py CATALOG): grouped, None first.
 pub const ORDER: &[&str] = &[
@@ -49,6 +50,8 @@ pub fn play(d: &mut Display, path: &str, opt: &Options) -> Result<Playback, Stri
     let t = Instant::now();
     fx.warm_up(pb.first_texture());
     println!("warmed up all effects in {} ms", t.elapsed().as_millis());
+    let mut scr = Screen::new(d.width, d.height)?;
+    scr.animate_power = false;
 
     let bench = opt.bench_each;
     pb.measure_gpu = bench.is_some();
@@ -83,7 +86,7 @@ pub fn play(d: &mut Display, path: &str, opt: &Options) -> Result<Playback, Stri
             None if start.elapsed().as_secs_f32() >= opt.seconds => break,
             _ => {}
         }
-        if let Step::Wait(w) = pb.step(d, &mut fx, effect)? {
+        if let Step::Wait(w) = pb.step(d, &mut scr, &mut fx, effect)? {
             pb.wait(w);
         }
         for ms in pb.gpu_ms.drain(..) {

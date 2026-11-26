@@ -42,7 +42,7 @@ void main() {
     gl_Position = vec4(a_pos, 0.0, 1.0);
 }";
 
-static QUAD: [f32; 8] = [-1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0];
+pub static QUAD: [f32; 8] = [-1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0];
 
 pub struct VideoTextures {
     gl: Gl,

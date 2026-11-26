@@ -51,6 +51,7 @@ ROUTES = [
     ("POST", r"^/api/restart$", "restart"),
     ("POST", r"^/api/knob/(next|prev)$", "knob"),
     ("POST", r"^/api/power$", "power"),
+    ("POST", r"^/api/screen/preview$", "screen_preview"),
     ("DELETE", r"^/api/jobs$", "jobs_cancel_all"),
 ]
 
@@ -362,6 +363,16 @@ class Handler(BaseHTTPRequestHandler):
         else:
             raise TubeError("bad_state", 'state must be "sleep" or "wake".')
         self._json(self.app.controller.status())
+
+    def h_screen_preview(self):
+        """Shows picture-fit values on the TV without saving them (the sliders in Settings)."""
+        body = self._body()
+        fit = {k: body[k] for k in ("zoom", "stretch", "x", "y", "corner")
+               if isinstance(body.get(k), (int, float)) and not isinstance(body.get(k), bool)}
+        if not fit:
+            raise TubeError("bad_settings", "Nothing to preview.")
+        self.app.controller.preview_fit(fit)
+        self._json({"ok": True})
 
 
 def make_server(app: App) -> ThreadingHTTPServer:

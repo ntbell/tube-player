@@ -95,6 +95,20 @@ class MockPlayer:
         self.shader = path
         self.calls.append(("shader", path))
 
+    def set_power(self, on):
+        if not on:
+            self.file = None
+        self.calls.append(("power", on))
+
+    def channel_change(self, static_ms=0, label=None):
+        self.calls.append(("channel", static_ms, label))
+
+    def configure_screen(self, screen):
+        self.calls.append(("screen", dict(screen)))
+
+    def preview_fit(self, fit):
+        self.calls.append(("fit", dict(fit)))
+
     def alive(self):
         return True
 
@@ -145,6 +159,7 @@ class MpvPlayer:
                 log.warning("player exited (%s); restarting", self._proc.returncode)
                 try:
                     self._start()
+                    self._restore()
                     if self._shader:
                         self.set_shader(self._shader)
                     if self._file:
@@ -208,6 +223,23 @@ class MpvPlayer:
         self._cmd("set_property", "glsl-shaders", [path] if path else [],
                   timeout=float(self.pc.get("shader_timeout_s", 30)))
 
+    # mpv can't switch the video signal or draw the old-TV touches: going dark is the best it can do.
+    def set_power(self, on):
+        if not on:
+            self.stop()
+
+    def channel_change(self, static_ms=0, label=None):
+        pass
+
+    def configure_screen(self, screen):
+        pass
+
+    def preview_fit(self, fit):
+        pass
+
+    def _restore(self):
+        """After a player restart, before the effect and clip are restored."""
+
     def alive(self):
         return bool(self._proc and self._proc.poll() is None)
 
@@ -228,6 +260,39 @@ class TubePlayer(MpvPlayer):
         if pc.get("render_mode"):
             args += ["--mode", pc["render_mode"]]
         return args
+
+    _screen = None   # the last configure_screen() values, restored if the renderer restarts
+    _off = False
+
+    def set_power(self, on):
+        """Switches the video signal (most screens then turn their backlight off), animated."""
+        self._off = not on
+        if not on:
+            self._file = None
+        self._cmd("set_property", "power", bool(on))
+
+    def channel_change(self, static_ms=0, label=None):
+        if static_ms:
+            self._cmd("set_property", "static", int(static_ms))
+        if label:
+            self._cmd("set_property", "label", str(label))
+
+    def configure_screen(self, screen):
+        self._screen = dict(screen)
+        self._cmd("set_property", "power-animation", bool(screen.get("power_animation", True)))
+        self.preview_fit({k: screen[k] for k in FIT_KEYS if isinstance(screen.get(k), (int, float))})
+
+    def preview_fit(self, fit):
+        self._cmd("set_property", "screen-fit", fit)
+
+    def _restore(self):
+        if self._screen:
+            self.configure_screen(self._screen)
+        if self._off:
+            self.set_power(False)
+
+
+FIT_KEYS = ("zoom", "stretch", "x", "y", "corner")
 
 
 def make_player(cfg: dict):

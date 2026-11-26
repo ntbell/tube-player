@@ -58,6 +58,31 @@ SCHEMA = [
     S("knob.invert", "Reverse the knob's direction", "Knob", "bool"),
     S("knob.events_per_notch", "Encoder steps per click", "Knob", "int",
       "Raise it if one click moves the dial more than one position.", min=1, max=8),
+    S("screen.power_animation", "Old-TV switch on and off", "TV effects", "bool",
+      "Switching off squeezes the picture into a bright dot; switching on opens it up from a line."),
+    S("screen.static_ms", "Static between clips (ms)", "TV effects", "int",
+      "A burst of static when the next clip starts, like changing channels. 0 cuts straight to it.", min=0, max=3000),
+    S("screen.knob_static", "Static when the knob turns", "TV effects", "bool"),
+    S("screen.channel_label", "Show the channel number when the knob turns", "TV effects", "bool",
+      "A green “CH 03” at the top right for a few seconds; the number is the knob position."),
+    S("screen.wake_delay_s", "Wait after switching on (seconds)", "TV effects", "float",
+      "Screens take a moment to find the signal; the picture starts after this, so the switch-on isn't missed.",
+      min=0, max=10, step=0.1),
+    S("screen.zoom", "Picture size", "Fit to the glass", "float",
+      "1 fills the screen. Lower shrinks the picture (black around it); higher crops the edges.",
+      min=0.3, max=2, step=0.01, live=True),
+    S("screen.stretch", "Picture width", "Fit to the glass", "float",
+      "Widens (above 1) or narrows (below 1) the picture without changing its height.",
+      min=0.5, max=2, step=0.01, live=True),
+    S("screen.x", "Move left / right", "Fit to the glass", "float",
+      "Negative moves the picture left, positive right (fraction of the screen width).",
+      min=-0.5, max=0.5, step=0.005, live=True),
+    S("screen.y", "Move up / down", "Fit to the glass", "float",
+      "Negative moves the picture up, positive down (fraction of the screen height).",
+      min=-0.5, max=0.5, step=0.005, live=True),
+    S("screen.corner", "Corner rounding", "Fit to the glass", "float",
+      "Rounds the picture's corners to match the tube's opening. 0 is square.",
+      min=0, max=0.5, step=0.005, live=True),
     S("display.off_command", "Command that turns the screen off", "Screen", "text",
       "Runs when the screen sleeps.", advanced=True, nullable=True),
     S("display.on_command", "Command that turns the screen on", "Screen", "text",
@@ -154,10 +179,11 @@ def validate(spec, value, used_roots=frozenset()):
 class Settings:
     """Edits the live config. Changes are saved to data_dir/settings.json, layered over the config file."""
 
-    def __init__(self, cfg, store, on_password_change=None):
+    def __init__(self, cfg, store, on_password_change=None, on_change=None):
         self.cfg = cfg
         self.store = store
         self.on_password_change = on_password_change
+        self.on_change = on_change  # (changed keys) -> None, for settings that apply at once
         self.pending_restart: set = set()
 
     def _unlocked(self) -> bool:
@@ -197,7 +223,15 @@ class Settings:
             if SPECS[key]["restart"]:
                 self.pending_restart.add(key)
         config.save_overrides(self.cfg)
+        self._changed(set(clean))
         return self.describe()
+
+    def _changed(self, keys):
+        if self.on_change:
+            try:
+                self.on_change(keys)
+            except Exception:
+                pass  # saved either way; the player picks it up on its next restart
 
     def reset(self, key: str) -> dict:
         spec = SPECS.get(key)
@@ -211,6 +245,7 @@ class Settings:
         config.save_overrides(self.cfg)
         if spec["restart"]:
             self.pending_restart.add(key)
+        self._changed({key})
         return self.describe()
 
     def change_password(self, current: str, new: str):

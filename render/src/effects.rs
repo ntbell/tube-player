@@ -155,8 +155,9 @@ impl Effects {
         self.list.iter().position(|e| e.id == id)
     }
 
-    /// Draws video texture `tex` through effect `e` onto the screen.
-    pub fn draw(&mut self, e: usize, tex: u32) {
+    /// Draws video texture `tex` through effect `e` onto the screen, into the rectangle
+    /// `vp` = [x, y, w, h] (GL window coordinates: y counts up from the bottom).
+    pub fn draw(&mut self, e: usize, tex: u32, vp: [i32; 4]) {
         self.frame = self.frame.wrapping_add(1);
         self.rng ^= self.rng << 13;
         self.rng ^= self.rng >> 17;
@@ -174,6 +175,7 @@ impl Effects {
             (gl.glActiveTexture)(gl::TEXTURE0);
             (gl.glBindTexture)(gl::TEXTURE_EXTERNAL_OES, tex);
             if !ef.feedback {
+                (gl.glViewport)(vp[0], vp[1], vp[2], vp[3]);
                 (gl.glDrawArrays)(gl::TRIANGLE_STRIP, 0, 4);
                 self.last_feedback = None;
                 return;
@@ -188,11 +190,13 @@ impl Effects {
                 }
             }
             (gl.glBindFramebuffer)(gl::FRAMEBUFFER, self.fbo[cur]);
+            (gl.glViewport)(0, 0, self.w, self.h);
             (gl.glActiveTexture)(gl::TEXTURE1);
             (gl.glBindTexture)(gl::TEXTURE_2D, self.fbtex[prev]);
             (gl.glActiveTexture)(gl::TEXTURE0);
             (gl.glDrawArrays)(gl::TRIANGLE_STRIP, 0, 4);
             (gl.glBindFramebuffer)(gl::FRAMEBUFFER, 0);
+            (gl.glViewport)(vp[0], vp[1], vp[2], vp[3]);
             (gl.glUseProgram)(self.copy);
             (gl.glBindTexture)(gl::TEXTURE_2D, self.fbtex[cur]);
             (gl.glDrawArrays)(gl::TRIANGLE_STRIP, 0, 4);
@@ -204,8 +208,9 @@ impl Effects {
     /// Draws every effect once (never shown) so the driver finishes preparing each shader now,
     /// not on the first visible frame after a switch (that cost up to ~90 ms and dropped frames).
     pub fn warm_up(&mut self, tex: u32) {
+        let full = [0, 0, self.w, self.h];
         for e in 0..self.list.len() {
-            self.draw(e, tex);
+            self.draw(e, tex, full);
         }
         unsafe {
             (self.gl.glClearColor)(0.0, 0.0, 0.0, 1.0);

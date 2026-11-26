@@ -40,7 +40,8 @@ def main():
         Knob(cfg, controller.knob_step).start()
 
     app_holder = {}
-    settings = Settings(cfg, store, on_password_change=lambda: app_holder["app"].refresh_key())
+    settings = Settings(cfg, store, on_password_change=lambda: app_holder["app"].refresh_key(),
+                        on_change=lambda keys: controller.on_settings_changed(keys))
     app = App(cfg, store, storage, library, controller, settings, scheduler)
     app_holder["app"] = app
     server = make_server(app)

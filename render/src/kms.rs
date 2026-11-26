@@ -137,9 +137,34 @@ pub struct Kms {
     pub mode: ModeInfo,
     pub modes: Vec<ModeInfo>,
     crtc_set: bool,
+    /// The display controller is switched off: no signal, so most screens turn their backlight off.
+    off: bool,
 }
 
 impl Kms {
+    /// Switches the video signal off (frames shown meanwhile are dropped) or back on (the next frame
+    /// sets the mode again).
+    pub fn set_power(&mut self, on: bool) -> Result<(), String> {
+        if on == !self.off {
+            return Ok(());
+        }
+        if !on {
+            let r = unsafe {
+                (self.drm.drmModeSetCrtc)(self.fd, self.crtc_id, 0, 0, 0, std::ptr::null_mut(), 0, std::ptr::null_mut())
+            };
+            if r != 0 {
+                return Err(format!("couldn't switch the screen off: {}", io::Error::last_os_error()));
+            }
+            self.crtc_set = false;
+        }
+        self.off = !on;
+        Ok(())
+    }
+
+    pub fn is_on(&self) -> bool {
+        !self.off
+    }
+
     pub fn open(path: &str, want: Option<ModeWant>) -> Result<Kms, String> {
         let drm = DrmLib::load()?;
         let file = OpenOptions::new()
@@ -154,7 +179,7 @@ impl Kms {
             return Err("found a screen but no display controller to drive it".into());
         }
         let mode = pick_mode(&modes, want)?;
-        Ok(Kms { drm, _file: file, fd, connector_id, crtc_id, mode, modes, crtc_set: false })
+        Ok(Kms { drm, _file: file, fd, connector_id, crtc_id, mode, modes, crtc_set: false, off: false })
     }
 
     /// Registers a buffer (XRGB8888) as a scanout framebuffer.
@@ -169,6 +194,9 @@ impl Kms {
 
     /// Shows a framebuffer: sets the mode on the first call, then page-flips on vblank and waits for it.
     pub fn show(&mut self, fb: u32) -> Result<(), String> {
+        if self.off {
+            return Ok(());
+        }
         unsafe {
             if !self.crtc_set {
                 let mut conn = self.connector_id;

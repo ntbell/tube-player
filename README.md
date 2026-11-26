@@ -29,13 +29,21 @@ Works on phones (Safari, Chrome) and desktops. Dark theme, no web fonts or image
   Zero. After that it plays from the cache: 5 GB on the first drive, oldest removed first.
 - **Storage:** new clips go on the first drive with room (USB, then SD), keeping each drive's reserve free.
   A drive with a `mount_point` is skipped while it's unplugged.
+- **Like a real TV** (Settings → TV effects): switching off squeezes the picture into a fading dot and
+  cuts the video signal (most screens then turn their backlight off); switching on opens the picture up
+  from a line. A burst of static plays between clips and when the knob turns, with a green "CH 03".
+- **Fit to the glass** (Settings → Fit to the glass): size, width, position and corner rounding, so the
+  picture lines up with the tube's opening. The TV shows each slider as you drag it.
 - **Schedule:** the screen turns on and off at set times per day. An off time earlier than the on time means after
   midnight. Default: on at 8 PM, off at 9 PM Mon–Thu and midnight Fri–Sun. Turning the screen on or off by hand
   lasts until the next scheduled time. The schedule waits for the clock to sync.
 - **Security:** LAN only, one shared password, sign-in lasts 30 days. Settings that run commands on the Pi stay
   locked unless the config has `"allow_advanced_settings": true`.
 - **Settings** are saved to `/var/lib/tube/settings.json` over the config file, which is never rewritten.
-- **Power cuts:** interrupted conversions are marked failed on boot, and leftovers are removed.
+- **Power cuts:** the SD card is read-only (`tools/pi-readonly.sh`), so pulling the plug can't damage it;
+  tube's data lives on the USB drive, and tube needs the drive to start. Interrupted conversions are
+  marked failed on boot, and leftovers are removed.
+- **Boot:** no splash, boot text or login prompt on the screen; it stays black until the first clip.
 
 ## Effects
 
@@ -81,6 +89,14 @@ Then deploy the app from your computer (next section) and open http://tube.local
 sudo mount /mnt/usb && sudo mkdir /mnt/usb/tube && sudo chown tube: /mnt/usb/tube
 ```
 
+**Clean boot** (nothing but black until the first clip): in `/boot/firmware/cmdline.txt` change `console=tty1`
+to `console=tty3` and add `quiet loglevel=3 logo.nologo vt.global_cursor_default=0 consoleblank=0
+systemd.show_status=false rd.udev.log_level=3`; add `disable_splash=1` to `config.txt`; then
+`sudo systemctl disable getty@tty1` (no login prompt on the screen; SSH still works).
+
+**Read-only SD card** (last, once everything works): `sudo bash tools/pi-readonly.sh && sudo reboot`. After
+that, changes outside the USB drive vanish on reboot, except deploys (they save themselves to the card).
+
 **Knob:** add `dtoverlay=rotary-encoder,pin_a=17,pin_b=27,relative_axis=1,steps-per-period=2` to
 `/boot/firmware/config.txt` and reboot. Then set the device (`ls /dev/input/by-path/`) and enable it in Settings.
 
@@ -108,8 +124,9 @@ The deploy keeps the previous version on the Pi as `/opt/tube/tube.prev` and `bi
 
 ## Known limits
 
-- **Screen off:** `vcgencmd display_power` doesn't work under KMS, so set the display commands to something that
-  does (unlock advanced settings first).
+- **Screen off:** tube-render cuts the video signal itself. If your screen shows "No signal" instead of going
+  dark, set the display commands to something that switches it (a relay, for example; unlock advanced
+  settings first).
 - **Hardware H.264 encode (`h264_v4l2m2m`):** if conversions fail, use
   `["-c:v","libx264","-preset","ultrafast","-crf","28"]`.
 

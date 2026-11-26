@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use crate::effects::Effects;
 use crate::egl::Display;
 use crate::mp4::Reader;
+use crate::screen::Screen;
 use crate::sys;
 use crate::v4l2::{Decoder, Frame};
 use crate::video::VideoTextures;
@@ -170,7 +171,7 @@ impl Playback {
         Ok(())
     }
 
-    pub fn step(&mut self, d: &mut Display, fx: &mut Effects, effect: usize) -> Result<Step, String> {
+    pub fn step(&mut self, d: &mut Display, scr: &mut Screen, fx: &mut Effects, effect: usize) -> Result<Step, String> {
         self.feed()?;
         while let Some(f) = self.dec.next_frame()? {
             self.decoded += 1;
@@ -196,7 +197,7 @@ impl Playback {
                 continue;
             }
             let t = Instant::now();
-            fx.draw(effect, self.vt.texture(f.index));
+            scr.frame(fx, effect, Some(self.vt.texture(f.index)));
             if self.measure_gpu {
                 fx.finish();
                 self.gpu_ms.push(t.elapsed().as_secs_f32() * 1000.0);

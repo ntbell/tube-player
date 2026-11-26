@@ -68,6 +68,9 @@
     { padding:.5rem .6rem; border:1px solid var(--line2); border-radius:8px; background:var(--bg); min-height:40px; }
   input:disabled, select:disabled, textarea:disabled { color:var(--faint); background:var(--surface); }
   input[type=checkbox], input[type=radio] { accent-color:var(--accent); width:1.15rem; height:1.15rem; margin:0; }
+  .slider { display:flex; align-items:center; gap:.7rem; }
+  .slider input[type=range] { flex:1; min-width:0; accent-color:var(--accent); height:1.6rem; margin:0; }
+  .slider output { min-width:3.6rem; text-align:right; font-variant-numeric:tabular-nums; }
   textarea { width:100%; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:.9rem; }
   @media (pointer:coarse) { button, select, input[type=number], input[type=url], input[type=text], input[type=password], input[type=time] { min-height:44px; } }
   @media (max-width:600px) { input, select, textarea { font-size:16px; } }  /* stops iOS zooming into fields */
@@ -617,10 +620,29 @@ function fieldFor(it) {
   if (it.type === 'bool') { input = h('input', { type: 'checkbox', checked: !!it.value }); fieldReaders[it.key] = () => input.checked; }
   else if (it.type === 'select') { input = h('select', {}, it.choices.map((c) => h('option', { value: c, selected: c === it.value }, c))); fieldReaders[it.key] = () => input.value; }
   else if (it.type === 'lines') { input = h('textarea', { rows: Math.max(3, (it.value || []).length + 1) }, (it.value || []).join('\n')); fieldReaders[it.key] = () => input.value.split('\n'); }
+  else if (it.live) {
+    // A slider that previews on the TV while dragging (not saved until Save).
+    const out = h('output', {}, String(it.value));
+    input = h('input', { type: 'range', min: it.min, max: it.max, step: it.step || 'any', value: it.value, 'aria-label': it.label });
+    input.addEventListener('input', () => { out.textContent = input.value; previewFit(it.key, Number(input.value)); });
+    fieldReaders[it.key] = () => Number(input.value);
+    input.disabled = !!it.locked;
+    return h('div', { class: 'slider' }, input, out);
+  }
   else if (it.type === 'int' || it.type === 'float') { input = h('input', { type: 'number', step: it.type === 'int' ? 1 : 'any', min: it.min, max: it.max, value: it.value, inputmode: it.type === 'int' ? 'numeric' : 'decimal' }); fieldReaders[it.key] = () => (input.value === '' ? NaN : Number(input.value)); }
   else { input = h('input', { type: 'text', value: it.value == null ? '' : it.value }); fieldReaders[it.key] = () => input.value; }
   input.disabled = !!it.locked;
   return input;
+}
+// Sends slider positions to the TV at most ~8 times a second (the last one always goes).
+let fitPreview = {}, fitTimer = null;
+function previewFit(key, value) {
+  fitPreview[key.replace('screen.', '')] = value;
+  if (fitTimer) return;
+  fitTimer = setTimeout(() => {
+    const body = fitPreview; fitPreview = {}; fitTimer = null;
+    api('POST', '/api/screen/preview', body).catch((e) => toast(e.message));
+  }, 120);
 }
 const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function normalized(it, v) { return it.type === 'lines' ? v.map((x) => x.trim()).filter(Boolean) : (it.type === 'text' ? (v === '' ? null : v.trim()) : v); }
@@ -645,6 +667,7 @@ function renderSettings() {
       const items = st.settings.filter((s) => s.group === g);
       return h('section', { class: 'card' }, h('h2', {}, g),
         g === groups[0] ? h('p', { class: 'mute small' }, 'Saved on the Pi. Changes apply straight away unless marked “needs restart”.') : null,
+        items.some((it) => it.live) ? h('p', { class: 'mute small' }, 'The TV shows each slider as you drag it. Save to keep the result.') : null,
         ...items.map((it) => h('div', { class: 'setrow' },
           h('label', { class: 'lbl' }, it.label, it.restart ? h('span', { class: 'mute small' }, '  · needs restart') : null),
           fieldFor(it),

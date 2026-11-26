@@ -1,0 +1,69 @@
+#!/bin/bash
+# Makes the Pi safe to unplug at any time. Run once on the Pi:  sudo bash pi-readonly.sh
+#   - The SD card becomes read-only (Raspberry Pi OS's overlay mode): the system runs from it, but
+#     every change goes to RAM and is gone after a reboot, so a power cut can't damage it.
+#   - tube's own data (settings, schedule, clip list, thumbnails) moves to the USB drive, which
+#     already holds the clips and YouTube cache: /mnt/usb/tube/state, mounted at /var/lib/tube.
+#     tube won't start without the USB drive.
+#   - tube-persist copies a deploy (/opt/tube, /etc/tube) onto the SD card itself; deploy.ps1 runs it.
+# Takes effect after a reboot. Undo:  sudo raspi-config nonint do_overlayfs 1 && sudo reboot, then
+# (now writable) remove the /var/lib/tube line from /etc/fstab and copy /mnt/usb/tube/state back.
+set -euo pipefail
+
+if grep -q "overlayroot=tmpfs" /proc/cmdline; then
+    echo "The overlay is already active; turn it off first (raspi-config nonint do_overlayfs 1, reboot)."
+    exit 1
+fi
+mountpoint -q /mnt/usb || { echo "Plug in and mount the USB drive (/mnt/usb) first."; exit 1; }
+
+# 1. tube's data onto the USB drive.
+STATE=/mnt/usb/tube/state
+if ! grep -q " /var/lib/tube " /etc/fstab; then
+    systemctl stop tube
+    mkdir -p "$STATE"
+    cp -a /var/lib/tube/. "$STATE/"
+    chown tube:tube "$STATE"
+    mv /var/lib/tube /var/lib/tube.sd-copy && mkdir /var/lib/tube && chown tube:tube /var/lib/tube
+    echo "$STATE  /var/lib/tube  none  bind,nofail,x-systemd.requires-mounts-for=/mnt/usb  0  0" >> /etc/fstab
+    systemctl daemon-reload
+    mount /var/lib/tube
+    rm -rf /var/lib/tube.sd-copy
+fi
+mkdir -p /etc/systemd/system/tube.service.d
+cat > /etc/systemd/system/tube.service.d/usb.conf <<'EOF'
+# tube's data lives on the USB drive (the SD card is read-only): don't start without it.
+[Unit]
+RequiresMountsFor=/var/lib/tube /mnt/usb
+EOF
+
+# 2. Copying deploys onto the read-only SD card.
+cat > /usr/local/sbin/tube-persist <<'EOF'
+#!/bin/sh
+# Copies /opt/tube and /etc/tube from the running system onto the read-only SD card, so a deploy
+# survives a reboot. Does nothing when the overlay is off.
+set -e
+LOWER=/media/root-ro
+grep -q "overlayroot=tmpfs" /proc/cmdline && mountpoint -q "$LOWER" || { echo "tube-persist: overlay off, nothing to do"; exit 0; }
+mount -o remount,rw "$LOWER"
+trap 'sync; mount -o remount,ro "$LOWER"' EXIT
+for d in /opt/tube /etc/tube; do
+    rm -rf "$LOWER$d.new"
+    cp -a "$d" "$LOWER$d.new"
+    rm -rf "$LOWER$d.old"
+    [ -e "$LOWER$d" ] && mv "$LOWER$d" "$LOWER$d.old"
+    mv "$LOWER$d.new" "$LOWER$d"
+    rm -rf "$LOWER$d.old"
+done
+echo "tube-persist: saved /opt/tube and /etc/tube to the SD card"
+EOF
+chmod 755 /usr/local/sbin/tube-persist
+if ! grep -q tube-persist /etc/sudoers.d/tube-dev 2>/dev/null; then
+    echo "<your-user> ALL=(root) NOPASSWD: /usr/local/sbin/tube-persist" >> /etc/sudoers.d/tube-dev
+    visudo -cf /etc/sudoers.d/tube-dev
+fi
+
+# 3. Read-only SD card: root through the overlay, the boot partition plain read-only.
+raspi-config nonint enable_bootro
+raspi-config nonint do_overlayfs 0
+systemctl daemon-reload
+echo "Done. Reboot to start read-only:  sudo reboot"

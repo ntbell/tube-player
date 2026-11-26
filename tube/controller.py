@@ -7,7 +7,7 @@ import subprocess
 import threading
 
 from . import youtube
-from .effects import EffectEngine
+from .effects import KNOB_EFFECTS, EffectEngine
 from .util import TubeError
 
 log = logging.getLogger("tube.controller")
@@ -32,6 +32,7 @@ class Controller:
         self._limit_timer = None   # max-play-time timer
         self._force_loop = False   # nothing is selected: keep the current clip looping
         self._dl_lock = threading.Lock()
+        self._last_played = None   # clip id last sent to the player; None after a wake (no static then)
         self.effects = EffectEngine(store, lambda: (self.asleep, self.store.state()["current_id"]),
                                     self._apply_shader)
         player.on_end = self._on_end
@@ -40,6 +41,7 @@ class Controller:
 
     # ---- lifecycle -----------------------------------------------------
     def start(self):
+        self._configure_screen()
         self.effects.start()
         playable = self._playable_ids()
         cur = self.store.state()["current_id"]
@@ -52,6 +54,29 @@ class Controller:
 
     def _apply_shader(self, path):
         self.player.set_shader(path)
+
+    # ---- old-TV touches and picture fit (screen.* settings) -------------
+    def _configure_screen(self):
+        try:
+            self.player.configure_screen(self.cfg["screen"])
+        except Exception as e:
+            log.warning("couldn't configure the screen: %s", e)
+
+    def on_settings_changed(self, keys):
+        if any(k.startswith("screen.") for k in keys):
+            self._configure_screen()
+
+    def preview_fit(self, fit: dict):
+        """Shows unsaved picture-fit values on the TV (Settings sliders)."""
+        from .player import FIT_KEYS
+        saved = {k: self.cfg["screen"][k] for k in FIT_KEYS}
+        self.player.preview_fit({**saved, **fit})
+
+    def _channel(self, static_ms, label=None):
+        try:
+            self.player.channel_change(static_ms, label)
+        except Exception as e:
+            log.warning("channel change effect failed: %s", e)
 
     def _playable_ids(self):
         return [c["id"] for c in self.store.clips() if self.library.is_playable(c)]
@@ -245,6 +270,9 @@ class Controller:
             if gen != self._gen or self.asleep:
                 return
             loops, max_seconds = self._limits()
+            if self._last_played not in (None, clip["id"]):
+                self._channel(self.cfg["screen"]["static_ms"])  # a different clip: change channels
+            self._last_played = clip["id"]
             try:
                 self.player.play(path, loops)
                 self.error = None
@@ -313,6 +341,11 @@ class Controller:
         if self.asleep:
             self.wake()
             return
+        sc = self.cfg["screen"]
+        pos = (self.store.state()["knob_pos"] + delta) % len(KNOB_EFFECTS)
+        if sc["knob_static"] or sc["channel_label"]:
+            self._channel((sc["static_ms"] or 300) if sc["knob_static"] else 0,
+                          f"CH {pos + 1:02d}" if sc["channel_label"] else None)
         self.effects.knob_step(delta)
 
     # ---- power ---------------------------------------------------------
@@ -336,9 +369,9 @@ class Controller:
                 if t:
                     t.cancel()
         try:
-            self.player.stop()
+            self.player.set_power(False)  # tube-render animates the switch-off, then cuts the signal
         except Exception as e:
-            log.warning("stop failed: %s", e)
+            log.warning("switching the screen off failed: %s", e)
         self._display("off_command")
         self.effects.kick()
 
@@ -347,9 +380,14 @@ class Controller:
             if not self.asleep:
                 return
             self.asleep = False
+            self._last_played = None
         self._display("on_command")
+        try:
+            self.player.set_power(True)
+        except Exception as e:
+            log.warning("switching the screen on failed: %s", e)
         self.effects.kick()
-        self._schedule(0)
+        self._schedule(float(self.cfg["screen"]["wake_delay_s"]))
 
     # ---- status --------------------------------------------------------
     def status(self) -> dict:

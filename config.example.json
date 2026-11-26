@@ -35,8 +35,8 @@
     ]
   },
   "display": {
-    "off_command": "vcgencmd display_power 0",
-    "on_command": "vcgencmd display_power 1"
+    "off_command": null,
+    "on_command": null
   },
   "knob": {
     "enabled": false,

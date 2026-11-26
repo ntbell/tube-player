@@ -38,6 +38,8 @@ rm -rf /opt/tube/render/shaders && mv /opt/tube/render/shaders.new /opt/tube/ren
 rm -rf /opt/tube/tube.new && mkdir /opt/tube/tube.new && tar -xzf app.tgz -C /opt/tube/tube.new --strip-components=1
 rm -rf /opt/tube/tube.prev && mv /opt/tube/tube /opt/tube/tube.prev && mv /opt/tube/tube.new /opt/tube/tube
 find /opt/tube/tube /opt/tube/render /opt/tube/bin -user "$(id -un)" -exec chmod g+rwX,o+rX {} +
+# Read-only SD card (tools/pi-readonly.sh): the copy above lives in RAM until it's saved to the card.
+if grep -q "overlayroot=tmpfs" /proc/cmdline; then sudo -n /usr/local/sbin/tube-persist; fi
 sudo -n systemctl restart tube
 sleep 4
 echo "tube service: $(systemctl is-active tube)"

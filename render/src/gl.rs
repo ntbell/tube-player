@@ -26,6 +26,10 @@ pub const COLOR_ATTACHMENT0: u32 = 0x8CE0;
 pub const FRAMEBUFFER_COMPLETE: u32 = 0x8CD5;
 pub const RGBA: u32 = 0x1908;
 pub const UNSIGNED_BYTE: u32 = 0x1401;
+pub const NEAREST: i32 = 0x2600;
+pub const BLEND: u32 = 0x0BE2;
+pub const SRC_ALPHA: u32 = 0x0302;
+pub const ONE_MINUS_SRC_ALPHA: u32 = 0x0303;
 
 dl_table!(Gl, "libGLESv2.so.2", {
     fn glClearColor(f32, f32, f32, f32);
@@ -50,6 +54,10 @@ dl_table!(Gl, "libGLESv2.so.2", {
     fn glUniform1i(i32, i32);
     fn glUniform1f(i32, f32);
     fn glUniform2f(i32, f32, f32);
+    fn glUniform4f(i32, f32, f32, f32, f32);
+    fn glEnable(u32);
+    fn glDisable(u32);
+    fn glBlendFunc(u32, u32);
     fn glGenTextures(i32, *mut u32);
     fn glDeleteTextures(i32, *const u32);
     fn glBindTexture(u32, u32);

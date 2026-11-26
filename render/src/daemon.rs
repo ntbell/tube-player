@@ -5,6 +5,12 @@
 //!   {"command": ["set_property", "loop-file", "inf" | "no" | N]}
 //!   {"command": ["set_property", "glsl-shaders", [] | ["/any/dir/<effect>.glsl"]]}
 //!   {"command": ["get_property", name]}
+//! tube's own additions (old-TV touches, see screen.rs):
+//!   {"command": ["set_property", "power", true | false]}           screen signal on / off (animated)
+//!   {"command": ["set_property", "power-animation", true | false]}
+//!   {"command": ["set_property", "static", ms]}                    static over the picture for ms
+//!   {"command": ["set_property", "label", "CH 03"]}                channel label for a few seconds
+//!   {"command": ["set_property", "screen-fit", {"zoom", "stretch", "x", "y", "corner"}]}
 //! Replies: {"request_id": 1, "error": "success", "data": ...}. Events go to every client:
 //!   {"event": "end-file", "reason": "eof" | "error"}
 
@@ -20,6 +26,7 @@ use crate::effects::Effects;
 use crate::egl::Display;
 use crate::playback::{Playback, Step};
 use crate::player::ORDER;
+use crate::screen::{Fit, Screen};
 use crate::sys::{self, pollfd, POLLIN, POLLOUT};
 
 pub struct DaemonOptions {
@@ -59,6 +66,7 @@ struct State {
 
 pub fn run(d: &mut Display, o: &DaemonOptions) -> Result<(), String> {
     let mut fx = Effects::load(Path::new(&o.shaders), d.width, d.height, ORDER)?;
+    let mut scr = Screen::new(d.width, d.height)?;
     let _ = std::fs::remove_file(&o.socket);
     let listener = UnixListener::bind(&o.socket).map_err(|e| format!("can't listen on {}: {e}", o.socket))?;
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
@@ -117,7 +125,7 @@ pub fn run(d: &mut Display, o: &DaemonOptions) -> Result<(), String> {
                 let line: Vec<u8> = c.buf.drain(..=pos).collect();
                 let Ok(msg) = serde_json::from_slice::<Value>(&line) else { continue };
                 let rid = msg.get("request_id").cloned().unwrap_or(json!(0));
-                let reply = match handle(&msg["command"], &mut st, d, &mut fx) {
+                let reply = match handle(&msg["command"], &mut st, d, &mut scr, &mut fx) {
                     Ok(data) => json!({"request_id": rid, "error": "success", "data": data}),
                     Err(e) => json!({"request_id": rid, "error": e}),
                 };
@@ -153,7 +161,7 @@ pub fn run(d: &mut Display, o: &DaemonOptions) -> Result<(), String> {
         // Playback.
         let mut wait = Duration::from_millis(1000);
         if let Some(pb) = st.playback.as_mut() {
-            match pb.step(d, &mut fx, st.effect) {
+            match pb.step(d, &mut scr, &mut fx, st.effect) {
                 Ok(Step::Wait(w)) => wait = w,
                 Ok(Step::Ended) => {
                     st.dropped_before += pb.dropped;
@@ -170,6 +178,14 @@ pub fn run(d: &mut Display, o: &DaemonOptions) -> Result<(), String> {
                     wait = Duration::ZERO;
                 }
             }
+        }
+        if scr.off_done() {
+            screen_off(&mut st, d, &mut scr, &mut fx)?;
+        } else if st.playback.is_none() && scr.busy() {
+            // Static, a label or the power-off animation with no video under it: redraw at 30 fps.
+            scr.frame(&mut fx, st.effect, None);
+            d.present()?;
+            wait = wait.min(Duration::from_millis(33));
         }
 
         for ev in &events {
@@ -198,6 +214,31 @@ fn black(d: &mut Display, fx: &mut Effects) -> Result<(), String> {
     d.present()
 }
 
+/// Ends playback and switches the video signal off.
+fn screen_off(st: &mut State, d: &mut Display, scr: &mut Screen, fx: &mut Effects) -> Result<(), String> {
+    scr.finish_off();
+    st.load = None;
+    if let Some(old) = st.playback.take() {
+        st.dropped_before += old.dropped;
+    }
+    black(d, fx)?;
+    d.kms.set_power(false)
+}
+
+fn screen_on(d: &mut Display, scr: &mut Screen, fx: &mut Effects) -> Result<(), String> {
+    if d.kms.is_on() && !scr.turning_off() {
+        return Ok(());
+    }
+    scr.finish_off();
+    d.kms.set_power(true)?;
+    scr.start_on();
+    black(d, fx) // sets the mode now, so the screen has the signal back before the first clip
+}
+
+fn num(v: &Value, key: &str, default: f32, lo: f32, hi: f32) -> f32 {
+    v.get(key).and_then(Value::as_f64).map_or(default, |x| (x as f32).clamp(lo, hi))
+}
+
 fn parse_loops(v: &Value) -> Result<Option<u64>, String> {
     match v {
         Value::String(s) if s == "inf" || s == "yes" => Ok(None),
@@ -213,6 +254,7 @@ fn handle(
     cmd: &Value,
     st: &mut State,
     d: &mut Display,
+    scr: &mut Screen,
     fx: &mut Effects,
 ) -> Result<Value, String> {
     let args = cmd.as_array().ok_or("invalid parameter")?;
@@ -221,6 +263,7 @@ fn handle(
     match name {
         "loadfile" => {
             let path = arg(1)?.as_str().ok_or("invalid parameter")?;
+            screen_on(d, scr, fx)?; // a clip always means the screen is wanted
             if let Some(old) = st.playback.take() {
                 st.dropped_before += old.dropped;
             }
@@ -253,6 +296,41 @@ fn handle(
                 st.shaders_value = arg(2)?.clone();
                 Ok(Value::Null)
             }
+            "power" => {
+                if arg(2)?.as_bool().ok_or("invalid value")? {
+                    screen_on(d, scr, fx)?;
+                } else if d.kms.is_on() && !scr.turning_off() {
+                    st.load = None;
+                    if !scr.start_off(st.playback.is_some()) {
+                        screen_off(st, d, scr, fx)?;
+                    }
+                }
+                Ok(Value::Null)
+            }
+            "power-animation" => {
+                scr.animate_power = arg(2)?.as_bool().ok_or("invalid value")?;
+                Ok(Value::Null)
+            }
+            "static" => {
+                scr.show_static(arg(2)?.as_u64().ok_or("invalid value")?.min(5000));
+                Ok(Value::Null)
+            }
+            "label" => {
+                scr.show_label(arg(2)?.as_str().ok_or("invalid value")?, 3.0);
+                Ok(Value::Null)
+            }
+            "screen-fit" => {
+                let v = arg(2)?;
+                let d0 = Fit::default();
+                scr.fit = Fit {
+                    zoom: num(v, "zoom", d0.zoom, 0.3, 2.0),
+                    stretch: num(v, "stretch", d0.stretch, 0.5, 2.0),
+                    x: num(v, "x", d0.x, -0.5, 0.5),
+                    y: num(v, "y", d0.y, -0.5, 0.5),
+                    corner: num(v, "corner", d0.corner, 0.0, 0.5),
+                };
+                Ok(Value::Null)
+            }
             _ => Err("property not found".into()),
         },
         "get_property" => {
@@ -271,6 +349,7 @@ fn handle(
                 "glsl-shaders" => Ok(st.shaders_value.clone()),
                 "loop-file" => Ok(st.loops.map_or(json!("inf"), |l| if l == 0 { json!("no") } else { json!(l) })),
                 "effect" => Ok(json!(fx.list[st.effect].id)),
+                "power" => Ok(json!(d.kms.is_on() && !scr.turning_off())),
                 _ => Err("property not found".into()),
             }
         }

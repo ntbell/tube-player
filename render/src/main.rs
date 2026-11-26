@@ -8,6 +8,7 @@ mod kms;
 mod mp4;
 mod playback;
 mod player;
+mod screen;
 mod sys;
 mod v4l2;
 mod video;

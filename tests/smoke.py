@@ -100,7 +100,7 @@ player = make_player(cfg)
 controller = Controller(cfg, store, library, player)
 clock = {"t": datetime(2026, 11, 24, 12, 0)}
 scheduler = Scheduler(store, controller, now=lambda: clock["t"], synced=lambda: True)
-settings = Settings(cfg, store)
+settings = Settings(cfg, store, on_change=controller.on_settings_changed)
 controller.start()
 app = App(cfg, store, storage, library, controller, settings, scheduler)
 settings.on_password_change = app.refresh_key
@@ -487,12 +487,42 @@ try:
     print("sleep / wake")
     req("POST", "/api/power", {"state": "sleep"})
     ok(status()["asleep"], "sleep")
+    ok(player.calls[-1] == ("power", False) or ("power", False) in player.calls[-3:], "sleep switches the screen's signal off")
     req("PUT", "/api/effects", {"mode": "fixed", "effect_id": "bw"})
     before = req("GET", "/api/effects")[1]["knob_pos"]
+    n = len(player.calls)
+    t_wake = time.time()
     req("POST", "/api/knob/next"); time.sleep(0.3)
     s = req("GET", "/api/effects")[1]
     ok(not status()["asleep"] and s["knob_pos"] == before, "knob turn wakes without changing the effect")
-    ok(player.file is not None, "playback resumes on wake")
+    ok(("power", True) in player.calls[n:], "waking switches the signal back on")
+    wait(lambda: player.file is not None, "playback resumes on wake")
+    ok(time.time() - t_wake >= cfg["screen"]["wake_delay_s"] - 0.1, "the picture waits for the screen to find the signal")
+    ok(not [c for c in player.calls[n:] if c[0] == "channel"], "no static for the first clip after waking")
+
+    print("old-TV touches")
+    n = len(player.calls)
+    req("POST", "/api/knob/next")
+    pos = req("GET", "/api/effects")[1]["knob_pos"]
+    ok(("channel", cfg["screen"]["static_ms"], f"CH {pos + 1:02d}") in player.calls[n:], f"knob: static burst and CH {pos + 1:02d} label")
+    n = len(player.calls)
+    req("POST", "/api/playback/skip")
+    wait(lambda: any(c[0] == "play" for c in player.calls[n:]), "skip plays the next clip")
+    calls = player.calls[n:]
+    chan = [i for i, c in enumerate(calls) if c[0] == "channel"]
+    play_i = next(i for i, c in enumerate(calls) if c[0] == "play")
+    ok(chan and chan[0] < play_i and calls[chan[0]][1] == cfg["screen"]["static_ms"], "static between clips, sent before the clip")
+    n = len(player.calls)
+    ok(req("POST", "/api/screen/preview", {"zoom": 0.9, "corner": 0.1})[0] == 200, "fit preview accepted")
+    fit = [c for c in player.calls[n:] if c[0] == "fit"]
+    ok(fit and fit[-1][1]["zoom"] == 0.9 and fit[-1][1]["stretch"] == 1.0, "preview keeps the saved values it doesn't change")
+    ok(cfg["screen"]["zoom"] == 1.0, "...and saves nothing")
+    ok(req("POST", "/api/screen/preview", {"zoom": "big"})[0] == 400, "bad preview rejected")
+    n = len(player.calls)
+    ok(req("PUT", "/api/settings", {"changes": {"screen.corner": 0.08}})[0] == 200, "save a fit setting")
+    ok(any(c[0] == "screen" and c[1]["corner"] == 0.08 for c in player.calls[n:]), "saved fit goes to the screen at once")
+    ok(req("PUT", "/api/settings", {"changes": {"screen.zoom": 5}})[0] == 400, "out-of-range fit rejected")
+    req("DELETE", "/api/settings/screen.corner")
 
     print("youtube")
     ok(req("POST", "/api/clips/youtube", {"url": "https://example.com/watch?v=x"})[0] == 400, "non-YouTube URL rejected")
@@ -550,7 +580,7 @@ try:
     print("settings")
     s, j, _ = req("GET", "/api/settings")
     by = {x["key"]: x for x in j["settings"]}
-    ok(s == 200 and 15 <= len(j["settings"]) <= 22, f"{len(j['settings'])} meaningful settings listed")
+    ok(s == 200 and 25 <= len(j["settings"]) <= 34, f"{len(j['settings'])} meaningful settings listed")
     ok(not any(x["locked"] for x in j["settings"]) and "display.off_command" not in by and "player.extra_args" not in by,
        "locked (command-running) settings aren't shown")
     ok("bind" not in by and "player.type" not in by and "thumbnail.width" not in by, "settings that aren't worth changing aren't shown")

@@ -29,6 +29,15 @@ DEFAULTS = {
         "extra_args": [],
     },
     "display": {"off_command": None, "on_command": None},
+    # Old-TV touches and where the picture sits on the tube's glass (tube player only; changes apply live).
+    "screen": {
+        "power_animation": True,  # collapse to a dot when switching off, open up from a line when switching on
+        "static_ms": 400,         # static between clips (0 = a plain cut)
+        "knob_static": True,      # a burst of static when the knob changes channel
+        "channel_label": True,    # "CH 03" at the top right when the knob turns
+        "wake_delay_s": 1.5,      # after switching on, give the screen time to find the signal
+        "zoom": 1.0, "stretch": 1.0, "x": 0.0, "y": 0.0, "corner": 0.0,
+    },
     "knob": {"enabled": False, "device": None, "invert": False, "events_per_notch": 1},
     "transcode": {
         "ffmpeg": "ffmpeg",
