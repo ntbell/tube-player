@@ -108,13 +108,13 @@ a { color: var(--accent); }
     <div class="eyebrow">tube-player · Pi Zero W · renderer rewrite</div>
     <h1>tube-render: a Rust video renderer with live GPU effects</h1>
     <p class="lede">mpv cannot run the 13 knob effects (17 in total) on the Pi Zero's VC4 GPU, and plain playback already costs 85% of the single CPU core. This plan replaces mpv with a small Rust program that decodes in hardware, displays frames with no copies, and draws every effect in one OpenGL ES 2.0 pass. The Python app stays as it is.</p>
-    <div class="meta"><span>Drafted 2026-11-25</span><span>Estimate: 3–5 working days</span><span>Status: approved, starting with the toolchain (M0)</span></div>
+    <div class="meta"><span>Drafted 2026-11-25</span><span>Estimate: 3–5 working days</span><span>Status: M0 done · next M1 (display)</span></div>
   </header>
 
   <nav class="index" aria-label="Index">
     <div class="label">Index</div>
     <ul>
-      <li><a href="#why"><b>Why mpv is out</b><span>GL 2.1 GPU, dumb mode, 85% CPU baseline</span></a></li>
+      <li><a href="#why"><b>Why mpv is out</b><span>GL 2.1 GPU, dumb mode, 85% CPU baseline, Python stays</span></a></li>
       <li><a href="#architecture"><b>Architecture</b><span>MP4 → V4L2 decode → dma-buf → GLES2 → KMS</span></a></li>
       <li><a href="#interface"><b>Python interface</b><span>mpv-compatible JSON socket, player.py changes</span></a></li>
       <li><a href="#effects"><b>Effects</b><span>17 GLES2 shaders, all precompiled, instant switch</span></a></li>
@@ -142,6 +142,10 @@ a { color: var(--accent); }
         <p><code>EGL_EXT_image_dma_buf_import</code> (+ modifiers), <code>GL_OES_EGL_image_external</code>, <code>GL_OES_rgb8_rgba8</code>, <code>GL_OES_texture_npot</code>, and KMS plane <code>rotation</code>. That is everything a zero-copy GLES2 renderer needs.</p>
       </div>
       <p>The language was never the limit: Go or Rust can't make mpv's renderer run here. Only the display path changes; the web panel, scheduler, conversions and knob stay in Python. Rust is used for the renderer because it is one small binary with no garbage collector and builds cleanly for ARMv6.</p>
+      <div class="callout">
+        <strong>Why the Python app stays in Python</strong>
+        <p>Measured over 30 s of playback: the Python app used <b>0.2% CPU and 18 MB</b>; mpv used <b>74% CPU and 91 MB</b>. Rewriting the app in Rust would save at most about 0.2% CPU and 10–15 MB of RAM, and would cut start-up from about 3 s to well under one. Uploads and conversions already run in ffmpeg and the kernel, not Python. Revisit only if memory gets tight after the renderer lands.</p>
+      </div>
     </section>
 
     <section id="architecture">
@@ -236,7 +240,7 @@ a { color: var(--accent); }
       <ol class="milestones">
         <li><div class="mhead"><span class="mid">M0</span><h3>Toolchain</h3></div>
           <p>Install Rust, zig, cargo-zigbuild; git for the project; a hello-world cross-built and run on the Pi.</p>
-          <p class="done"><b>Done when:</b> the ARMv6 binary runs on the Pi.</p></li>
+          <p class="done"><b>Done when:</b> the ARMv6 binary runs on the Pi. <span class="pill yes">done 2026-11-25</span> 300 KB binary, tagged ARMv6 + VFPv2, runs on the Pi. cargo-zigbuild comes from pipx (building it needs MSVC tools); Rust uses the GNU host toolchain.</p></li>
         <li><div class="mhead"><span class="mid">M1</span><h3>Display</h3></div>
           <p>Open DRM, choose the connector mode, GBM surface, EGL context, GLES2 clear-and-flip loop at vsync.</p>
           <p class="done"><b>Done when:</b> the screen cycles colours at a steady rate and idle CPU is measured.</p></li>
