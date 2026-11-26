@@ -1,6 +1,6 @@
 //! GBM + EGL: an OpenGL ES 2.0 context that renders into scanout buffers shown through KMS.
 
-use std::ffi::{c_char, c_void, CStr, CString};
+use std::ffi::{c_char, c_void, CString};
 use std::ptr;
 
 use crate::kms::{Kms, ModeWant};
@@ -22,7 +22,6 @@ const EGL_OPENGL_ES2_BIT: i32 = 0x0004;
 const EGL_NATIVE_VISUAL_ID: i32 = 0x302E;
 const EGL_CONTEXT_CLIENT_VERSION: i32 = 0x3098;
 const EGL_NONE: i32 = 0x3038;
-pub const EGL_EXTENSIONS: i32 = 0x3055;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -56,7 +55,6 @@ dl_table!(EglLib, "libEGL.so.1", {
     fn eglMakeCurrent(P, P, P, P) -> u32;
     fn eglSwapBuffers(P, P) -> u32;
     fn eglGetError() -> i32;
-    fn eglQueryString(P, i32) -> *const c_char;
     fn eglGetProcAddress(*const c_char) -> P;
 });
 
@@ -171,13 +169,6 @@ impl Display {
             }
             self.prev_bo = bo;
             shown
-        }
-    }
-
-    pub fn extensions(&self) -> String {
-        unsafe {
-            let s = (self.egl.eglQueryString)(self.dpy, EGL_EXTENSIONS);
-            if s.is_null() { String::new() } else { CStr::from_ptr(s).to_string_lossy().into_owned() }
         }
     }
 

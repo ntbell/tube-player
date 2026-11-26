@@ -1,10 +1,12 @@
 //! KMS: finds the connected screen, picks a mode, and shows framebuffers with vsynced page flips.
 
 use std::cell::Cell;
-use std::ffi::{c_char, c_int, c_ulong, c_void, CStr};
+use std::ffi::{c_char, c_int, c_void};
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::fd::{AsRawFd, RawFd};
+
+use crate::sys;
 
 const MODE_TYPE_PREFERRED: u32 = 1 << 3;
 const PAGE_FLIP_EVENT: u32 = 1;
@@ -106,17 +108,6 @@ dl_table!(DrmLib, "libdrm.so.2", {
     fn drmHandleEvent(c_int, *mut EventContext) -> c_int;
 });
 
-#[repr(C)]
-struct PollFd {
-    fd: c_int,
-    events: i16,
-    revents: i16,
-}
-const POLLIN: i16 = 1;
-extern "C" {
-    fn poll(fds: *mut PollFd, nfds: c_ulong, timeout: c_int) -> c_int;
-}
-
 /// A requested mode: width, height and optionally the refresh rate.
 #[derive(Clone, Copy, Debug)]
 pub struct ModeWant {
@@ -209,8 +200,7 @@ impl Kms {
         }
         let mut ctx = EventContext { version: 2, vblank_handler: None, page_flip_handler: Some(on_flip) };
         while !done.get() {
-            let mut p = PollFd { fd: self.fd, events: POLLIN, revents: 0 };
-            let n = unsafe { poll(&mut p, 1, 1000) };
+            let n = sys::poll(&mut [sys::pollfd(self.fd, sys::POLLIN)], 1000);
             if n < 0 {
                 let e = io::Error::last_os_error();
                 if e.kind() == io::ErrorKind::Interrupted {
@@ -305,7 +295,3 @@ fn pick_mode(modes: &[ModeInfo], want: Option<ModeWant>) -> Result<ModeInfo, Str
         .unwrap_or(&modes[0]))
 }
 
-#[allow(dead_code)]
-pub fn mode_name(m: &ModeInfo) -> String {
-    unsafe { CStr::from_ptr(m.name.as_ptr()).to_string_lossy().into_owned() }
-}

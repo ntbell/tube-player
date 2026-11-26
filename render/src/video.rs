@@ -106,12 +106,6 @@ impl VideoTextures {
         self.textures[i]
     }
 
-    pub fn clear_black(&self) {
-        unsafe {
-            (self.gl.glClearColor)(0.0, 0.0, 0.0, 1.0);
-            (self.gl.glClear)(gl::COLOR_BUFFER_BIT);
-        }
-    }
 }
 
 impl Drop for VideoTextures {

@@ -20,7 +20,6 @@ const OUTPUT: u32 = 10; // V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE
 const CAPTURE: u32 = 9; // V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE
 const MEMORY_MMAP: u32 = 1;
 const FIELD_NONE: u32 = 1;
-const EVENT_SOURCE_CHANGE: u32 = 5;
 const CID_MIN_BUFFERS_FOR_CAPTURE: u32 = 0x0098_0927;
 const BUF_FLAG_ERROR: u32 = 0x40;
 const O_NONBLOCK: c_int = 0o4000;
@@ -118,37 +117,6 @@ struct ExportBuffer {
 }
 
 #[repr(C)]
-struct EventSubscription {
-    type_: u32,
-    id: u32,
-    flags: u32,
-    reserved: [u32; 5],
-}
-
-#[repr(C)]
-union EventData {
-    data: [u8; 64],
-    _align: i64,
-}
-
-#[repr(C)]
-struct Timespec {
-    sec: i64,
-    nsec: i64,
-}
-
-#[repr(C)]
-struct Event {
-    type_: u32,
-    u: EventData,
-    pending: u32,
-    sequence: u32,
-    timestamp: Timespec,
-    id: u32,
-    reserved: [u32; 8],
-}
-
-#[repr(C)]
 struct Control {
     id: u32,
     value: i32,
@@ -157,10 +125,8 @@ struct Control {
 const fn ioc(dir: u32, nr: u32, size: usize) -> c_ulong {
     ((dir << 30) | ((size as u32) << 16) | ((b'V' as u32) << 8) | nr) as c_ulong
 }
-const R: u32 = 2;
 const W: u32 = 1;
 const RW: u32 = 3;
-const G_FMT: c_ulong = ioc(RW, 4, std::mem::size_of::<Format>());
 const S_FMT: c_ulong = ioc(RW, 5, std::mem::size_of::<Format>());
 const REQBUFS: c_ulong = ioc(RW, 8, std::mem::size_of::<RequestBuffers>());
 const QUERYBUF: c_ulong = ioc(RW, 9, std::mem::size_of::<Buffer>());
@@ -170,8 +136,6 @@ const DQBUF: c_ulong = ioc(RW, 17, std::mem::size_of::<Buffer>());
 const STREAMON: c_ulong = ioc(W, 18, std::mem::size_of::<c_int>());
 const STREAMOFF: c_ulong = ioc(W, 19, std::mem::size_of::<c_int>());
 const G_CTRL: c_ulong = ioc(RW, 27, std::mem::size_of::<Control>());
-const DQEVENT: c_ulong = ioc(R, 89, std::mem::size_of::<Event>());
-const SUBSCRIBE_EVENT: c_ulong = ioc(W, 90, std::mem::size_of::<EventSubscription>());
 
 extern "C" {
     fn ioctl(fd: c_int, req: c_ulong, ...) -> c_int;
@@ -288,10 +252,6 @@ impl Decoder {
         // Extra buffers: one on screen, one being drawn, a couple decoded ahead.
         let dmabufs = alloc_capture(fd, min + 4)?;
 
-        let mut sub: EventSubscription = zeroed();
-        sub.type_ = EVENT_SOURCE_CHANGE;
-        let _ = xioctl(fd, SUBSCRIBE_EVENT, &mut sub);
-
         let mut t = OUTPUT as c_int;
         xioctl(fd, STREAMON, &mut t).map_err(|e| err("STREAMON (input)", e))?;
         let mut d = Decoder {
@@ -369,19 +329,6 @@ impl Decoder {
         xioctl(self.fd, QBUF, &mut b).map_err(|e| err("QBUF (frames)", e))
     }
 
-    /// Drains pending events; returns true if the decoder reported a source change.
-    pub fn take_events(&mut self) -> bool {
-        let mut changed = false;
-        loop {
-            let mut ev: Event = zeroed();
-            if xioctl(self.fd, DQEVENT, &mut ev).is_err() {
-                return changed;
-            }
-            if ev.type_ == EVENT_SOURCE_CHANGE {
-                changed = true;
-            }
-        }
-    }
 }
 
 impl Drop for Decoder {

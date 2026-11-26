@@ -8,7 +8,6 @@
 //! Replies: {"request_id": 1, "error": "success", "data": ...}. Events go to every client:
 //!   {"event": "end-file", "reason": "eof" | "error"}
 
-use std::ffi::{c_int, c_ulong};
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -21,19 +20,7 @@ use crate::effects::Effects;
 use crate::egl::Display;
 use crate::playback::{Playback, Step};
 use crate::player::ORDER;
-
-#[repr(C)]
-struct PollFd {
-    fd: c_int,
-    events: i16,
-    revents: i16,
-}
-const POLLIN: i16 = 1;
-const POLLPRI: i16 = 2;
-const POLLOUT: i16 = 4;
-extern "C" {
-    fn poll(fds: *mut PollFd, nfds: c_ulong, timeout: c_int) -> c_int;
-}
+use crate::sys::{self, pollfd, POLLIN, POLLOUT};
 
 pub struct DaemonOptions {
     pub socket: String,
@@ -130,7 +117,7 @@ pub fn run(d: &mut Display, o: &DaemonOptions) -> Result<(), String> {
                 let line: Vec<u8> = c.buf.drain(..=pos).collect();
                 let Ok(msg) = serde_json::from_slice::<Value>(&line) else { continue };
                 let rid = msg.get("request_id").cloned().unwrap_or(json!(0));
-                let reply = match handle(&msg["command"], &mut st, d, &mut fx, o, &mut events) {
+                let reply = match handle(&msg["command"], &mut st, d, &mut fx) {
                     Ok(data) => json!({"request_id": rid, "error": "success", "data": data}),
                     Err(e) => json!({"request_id": rid, "error": e}),
                 };
@@ -193,15 +180,15 @@ pub fn run(d: &mut Display, o: &DaemonOptions) -> Result<(), String> {
         clients.retain(|c| !c.dead);
 
         // Sleep until something is due or someone talks to us.
-        let mut fds = vec![PollFd { fd: listener.as_raw_fd(), events: POLLIN, revents: 0 }];
-        fds.extend(clients.iter().map(|c| PollFd { fd: c.s.as_raw_fd(), events: POLLIN, revents: 0 }));
+        let mut fds = vec![pollfd(listener.as_raw_fd(), POLLIN)];
+        fds.extend(clients.iter().map(|c| pollfd(c.s.as_raw_fd(), POLLIN)));
         if let Some(pb) = &st.playback {
-            let ev = if pb.wants_input() { POLLIN | POLLOUT | POLLPRI } else { POLLIN | POLLPRI };
-            fds.push(PollFd { fd: pb.fd(), events: ev, revents: 0 });
+            let ev = if pb.wants_input() { POLLIN | POLLOUT } else { POLLIN };
+            fds.push(pollfd(pb.fd(), ev));
         }
-        let ms = wait.as_micros().div_ceil(1000).min(1000) as c_int;
+        let ms = wait.as_micros().div_ceil(1000).min(1000) as i32;
         if ms > 0 {
-            unsafe { poll(fds.as_mut_ptr(), fds.len() as c_ulong, ms) };
+            sys::poll(&mut fds, ms);
         }
     }
 }
@@ -227,8 +214,6 @@ fn handle(
     st: &mut State,
     d: &mut Display,
     fx: &mut Effects,
-    o: &DaemonOptions,
-    events: &mut Vec<Value>,
 ) -> Result<Value, String> {
     let args = cmd.as_array().ok_or("invalid parameter")?;
     let name = args.first().and_then(Value::as_str).ok_or("invalid parameter")?;

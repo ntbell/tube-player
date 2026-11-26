@@ -1,4 +1,4 @@
-//! One clip being played by the daemon: feeds the decoder, paces frames to their timestamps,
+//! One clip being played (by the daemon, or by --play for testing): feeds the decoder, paces frames to their timestamps,
 //! loops a set number of times (or forever), and reports when the last loop has finished.
 //! Never sleeps: `step` does whatever is due and says how long until the next thing is.
 
@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use crate::effects::Effects;
 use crate::egl::Display;
 use crate::mp4::Reader;
+use crate::sys;
 use crate::v4l2::{Decoder, Frame};
 use crate::video::VideoTextures;
 
@@ -42,7 +43,13 @@ pub struct Playback {
     clock: Option<(Instant, i64)>,
     pub shown: u64,
     pub dropped: u64,
+    pub decoded: u64,
+    pub loops: u64,
+    pub late_max_ms: f32,
     recent: VecDeque<Instant>,
+    /// Benchmarking: wait for the GPU after each draw and record how long it took.
+    pub measure_gpu: bool,
+    pub gpu_ms: Vec<f32>,
 }
 
 impl Playback {
@@ -80,8 +87,28 @@ impl Playback {
             clock: None,
             shown: 0,
             dropped: 0,
+            decoded: 0,
+            loops: 0,
+            late_max_ms: 0.0,
             recent: VecDeque::new(),
+            measure_gpu: false,
+            gpu_ms: Vec::new(),
         })
+    }
+
+    pub fn info(&self) -> String {
+        let secs = self.clip_us as f32 / 1e6;
+        format!("clip: {}x{}, {} frames, {secs:.2} s, {:.2} fps", self.width, self.height, self.n, self.n as f32 / secs)
+    }
+
+    pub fn set_retarget(&mut self, on: bool) {
+        self.vt.retarget_each_frame = on;
+    }
+
+    /// Sleeps until the decoder has something for us, or max has passed.
+    pub fn wait(&self, max: Duration) {
+        let ev = if self.input_done { sys::POLLIN } else { sys::POLLIN | sys::POLLOUT };
+        sys::poll(&mut [sys::pollfd(self.fd(), ev)], max.as_millis().min(1000) as i32);
     }
 
     pub fn first_texture(&self) -> u32 {
@@ -129,6 +156,7 @@ impl Playback {
                         self.end_pts_us = self.loop_base_us + self.clip_us;
                     }
                     l => {
+                        self.loops += 1;
                         self.loops_left = l.map(|v| v - 1);
                         self.next = 0;
                         self.loop_base_us += self.clip_us;
@@ -142,6 +170,7 @@ impl Playback {
     pub fn step(&mut self, d: &mut Display, fx: &mut Effects, effect: usize) -> Result<Step, String> {
         self.feed()?;
         while let Some(f) = self.dec.next_frame()? {
+            self.decoded += 1;
             self.pending.push_back(f);
         }
         while let Some(&f) = self.pending.front() {
@@ -154,10 +183,16 @@ impl Playback {
             self.pending.pop_front();
             if now > due + Duration::from_micros(self.frame_us as u64) {
                 self.dropped += 1;
+                self.late_max_ms = self.late_max_ms.max((now - due).as_secs_f32() * 1000.0);
                 self.dec.queue_frame(f.index)?;
                 continue;
             }
+            let t = Instant::now();
             fx.draw(effect, self.vt.texture(f.index));
+            if self.measure_gpu {
+                fx.finish();
+                self.gpu_ms.push(t.elapsed().as_secs_f32() * 1000.0);
+            }
             d.present()?;
             let shown_at = Instant::now();
             if self.shown == 0 {

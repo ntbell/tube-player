@@ -19,19 +19,24 @@ class PlayerTimeout(PlayerError):
     pass
 
 
-def ipc_command(sock_path: str, command: list, timeout: float = 4.0, connect_wait: float = 0.0, rid: int = 1):
-    """Send one command to the player's (mpv-compatible) IPC socket and return its reply data."""
-    deadline = time.time() + connect_wait
+def connect(sock_path: str, wait: float = 0.0) -> socket.socket:
+    """Connects to the player's socket, retrying for up to `wait` seconds while it starts."""
+    deadline = time.time() + wait
     while True:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
             s.connect(sock_path)
-            break
+            return s
         except OSError as e:
             s.close()
             if time.time() >= deadline:
                 raise PlayerError(f"the player isn't answering on {sock_path} ({e.strerror})")
             time.sleep(0.2)
+
+
+def ipc_command(sock_path: str, command: list, timeout: float = 4.0, connect_wait: float = 0.0, rid: int = 1):
+    """Send one command to the player's (mpv-compatible) IPC socket and return its reply data."""
+    s = connect(sock_path, connect_wait)
     try:
         s.sendall(json.dumps({"command": command, "request_id": rid}).encode() + b"\n")
         buf, end = b"", time.time() + timeout
@@ -152,7 +157,7 @@ class MpvPlayer:
         while not self._closing:
             s = None
             try:
-                s = self._connect()
+                s = connect(self.sock, 10)
                 s.settimeout(None)
                 buf = b""
                 while not self._closing:
@@ -177,18 +182,6 @@ class MpvPlayer:
                     s.close()
             time.sleep(1)
 
-    def _connect(self):
-        deadline = time.time() + 10
-        while True:
-            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            try:
-                s.connect(self.sock)
-                return s
-            except OSError:
-                s.close()
-                if time.time() > deadline:
-                    raise PlayerError("the player isn't answering on " + self.sock)
-                time.sleep(0.2)
 
     def _cmd(self, *command, timeout=4.0):
         with self._lock:
