@@ -108,7 +108,7 @@ a { color: var(--accent); }
     <div class="eyebrow">tube-player · Pi Zero W · renderer rewrite</div>
     <h1>tube-render: a Rust video renderer with live GPU effects</h1>
     <p class="lede">mpv cannot run the 13 knob effects (17 in total) on the Pi Zero's VC4 GPU, and plain playback already costs 85% of the single CPU core. This plan replaces mpv with a small Rust program that decodes in hardware, displays frames with no copies, and draws every effect in one OpenGL ES 2.0 pass. The Python app stays as it is.</p>
-    <div class="meta"><span>Drafted 2026-11-25</span><span>Estimate: 3–5 working days</span><span>Status: M0–M2 done · next M3 (effects)</span></div>
+    <div class="meta"><span>Drafted 2026-11-25</span><span>Estimate: 3–5 working days</span><span>Status: M0–M2 done · M3 measured, look review pending</span></div>
   </header>
 
   <nav class="index" aria-label="Index">
@@ -249,7 +249,7 @@ a { color: var(--accent); }
           <p class="done"><b>Done when:</b> clips play at the right speed with 0 dropped frames over 5 minutes and CPU is far below mpv's 85%. <span class="pill yes">done 2026-11-25</span> Both clips play at 30.0 fps on 11–12% CPU, looping seamlessly; confirmed smooth on the screen. NV12 frames import as dma-buf EGLImages with no copies. Left over: 1 frame can drop in the first second (start-up), and the 5-minute run moves to the M5 soak.</p></li>
         <li><div class="mhead"><span class="mid">M3</span><h3>Effects</h3></div>
           <p>Port all 17 shaders, precompile at startup, live switching, per-effect GPU timing.</p>
-          <p class="done"><b>Done when:</b> every effect holds 30 fps and switches on the next frame.</p></li>
+          <p class="done"><b>Done when:</b> every effect holds 30 fps and switches on the next frame. <span class="pill yes">measured 2026-11-26</span> 33 effects (17 ported + 16 new: kaleidoscope, ripple, fisheye, swirl, thermal, night vision, Game Boy, duotone, VHS, glitch, chromatic, curved CRT, trails, neon, halftone, psychedelic). All hold 30 fps with 0 drops. GPU time per frame is 5.7 ms with no effect and 16.0 ms for neon, the heaviest; CPU stays at about 12%. Start-up compiles all 33 in 1.4 s and warms them up in 0.85 s, which removed first-frame stalls of up to 99 ms. Still to do: review the look of each effect on the screen.</p></li>
         <li><div class="mhead"><span class="mid">M4</span><h3>Integration</h3></div>
           <p>mpv-compatible socket, <code>player.type = "tube"</code>, loops, end-of-clip, stop/sleep, crash restart, diagnose properties, player.py cleanup. YouTube downloads go through the 800×600 H.264 conversion before caching (they arrive as fragmented MP4, which the renderer doesn't read). Speed up conversion: 20 s of 854×480 video took 345 s, because ffmpeg decodes and scales in software. Try the hardware decoder (<code>-c:v h264_v4l2m2m</code> before <code>-i</code>) and a cheaper scaler.</p>
           <p class="done"><b>Done when:</b> the panel drives playback and effects end to end and <code>tests/smoke.py</code> passes.</p></li>
@@ -265,9 +265,9 @@ a { color: var(--accent); }
         <thead><tr><th>Metric</th><th>mpv today</th><th>tube-render target</th></tr></thead>
         <tbody>
           <tr><td>CPU during playback</td><td class="num">≈ 85% (no effect)</td><td class="num">≤ 30% with any effect · <b>12% measured, no effect (M2)</b></td></tr>
-          <tr><td>Effects visible</td><td class="num"><span class="pill no">0 of 17</span></td><td class="num"><span class="pill yes">17 of 17</span></td></tr>
-          <tr><td>Effect switch time</td><td class="num">seconds (recompile)</td><td class="num">next frame (≤ 33 ms)</td></tr>
-          <tr><td>GPU time per frame, heaviest effect</td><td class="num">n/a</td><td class="num">≤ 16 ms at 800×600</td></tr>
+          <tr><td>Effects visible</td><td class="num"><span class="pill no">0 of 17</span></td><td class="num"><span class="pill yes">33 of 33 (measured)</span></td></tr>
+          <tr><td>Effect switch time</td><td class="num">seconds (recompile)</td><td class="num">next frame (≤ 33 ms) · <b>0 drops at every switch (measured)</b></td></tr>
+          <tr><td>GPU time per frame, heaviest effect</td><td class="num">n/a</td><td class="num">≤ 16 ms at 800×600 · <b>16.0 ms neon, 14.9 ms VHS (measured)</b></td></tr>
           <tr><td>Dropped frames, 5 min</td><td class="num">not measured</td><td class="num">0</td></tr>
           <tr><td>Memory (RSS)</td><td class="num">not measured</td><td class="num">≤ 30 MB</td></tr>
           <tr><td>CPU while asleep</td><td class="num">mpv idle</td><td class="num">≈ 0% (no rendering)</td></tr>
