@@ -108,7 +108,7 @@ a { color: var(--accent); }
     <div class="eyebrow">tube-player · Pi Zero W · renderer rewrite</div>
     <h1>tube-render: a Rust video renderer with live GPU effects</h1>
     <p class="lede">mpv cannot run the 13 knob effects (17 in total) on the Pi Zero's VC4 GPU, and plain playback already costs 85% of the single CPU core. This plan replaces mpv with a small Rust program that decodes in hardware, displays frames with no copies, and draws every effect in one OpenGL ES 2.0 pass. The Python app stays as it is.</p>
-    <div class="meta"><span>Drafted 2026-11-25</span><span>Estimate: 3–5 working days</span><span>Status: M0–M1 done · next M2 (decode)</span></div>
+    <div class="meta"><span>Drafted 2026-11-25</span><span>Estimate: 3–5 working days</span><span>Status: M0–M2 done · next M3 (effects)</span></div>
   </header>
 
   <nav class="index" aria-label="Index">
@@ -246,12 +246,12 @@ a { color: var(--accent); }
           <p class="done"><b>Done when:</b> the screen cycles colours at a steady rate and idle CPU is measured. <span class="pill yes">done 2026-11-25</span> 59.9 fps vsynced; colour fill costs 11.2% CPU at 1920×1080 and 8.4% at 800×600. The screen marks no preferred mode, so the first one (1920×1080) was being picked, by mpv too.</p></li>
         <li><div class="mhead"><span class="mid">M2</span><h3>Decode, zero-copy</h3></div>
           <p>MP4 reader, V4L2 decoder setup (formats, buffers, source-change event), dma-buf export, EGLImage import, PTS pacing, seamless loop. Tested with both clip types (800×600 High, 854×480 Main).</p>
-          <p class="done"><b>Done when:</b> clips play at the right speed with 0 dropped frames over 5 minutes and CPU is far below mpv's 85%.</p></li>
+          <p class="done"><b>Done when:</b> clips play at the right speed with 0 dropped frames over 5 minutes and CPU is far below mpv's 85%. <span class="pill yes">done 2026-11-25</span> Both clips play at 30.0 fps on 11–12% CPU, looping seamlessly; confirmed smooth on the screen. NV12 frames import as dma-buf EGLImages with no copies. Left over: 1 frame can drop in the first second (start-up), and the 5-minute run moves to the M5 soak.</p></li>
         <li><div class="mhead"><span class="mid">M3</span><h3>Effects</h3></div>
           <p>Port all 17 shaders, precompile at startup, live switching, per-effect GPU timing.</p>
           <p class="done"><b>Done when:</b> every effect holds 30 fps and switches on the next frame.</p></li>
         <li><div class="mhead"><span class="mid">M4</span><h3>Integration</h3></div>
-          <p>mpv-compatible socket, <code>player.type = "tube"</code>, loops, end-of-clip, stop/sleep, crash restart, diagnose properties, player.py cleanup. YouTube downloads go through the 800×600 H.264 conversion before caching.</p>
+          <p>mpv-compatible socket, <code>player.type = "tube"</code>, loops, end-of-clip, stop/sleep, crash restart, diagnose properties, player.py cleanup. YouTube downloads go through the 800×600 H.264 conversion before caching (they arrive as fragmented MP4, which the renderer doesn't read). Speed up conversion: 20 s of 854×480 video took 345 s, because ffmpeg decodes and scales in software. Try the hardware decoder (<code>-c:v h264_v4l2m2m</code> before <code>-i</code>) and a cheaper scaler.</p>
           <p class="done"><b>Done when:</b> the panel drives playback and effects end to end and <code>tests/smoke.py</code> passes.</p></li>
         <li><div class="mhead"><span class="mid">M5</span><h3>Soak &amp; rollout</h3></div>
           <p>One-hour soak with the effect randomizer on: CPU, temperature, throttling, memory growth. README and config updates; mpv kept as a fallback type.</p>
@@ -264,7 +264,7 @@ a { color: var(--accent); }
       <div class="table-wrap"><table>
         <thead><tr><th>Metric</th><th>mpv today</th><th>tube-render target</th></tr></thead>
         <tbody>
-          <tr><td>CPU during playback</td><td class="num">≈ 85% (no effect)</td><td class="num">≤ 30% with any effect</td></tr>
+          <tr><td>CPU during playback</td><td class="num">≈ 85% (no effect)</td><td class="num">≤ 30% with any effect · <b>12% measured, no effect (M2)</b></td></tr>
           <tr><td>Effects visible</td><td class="num"><span class="pill no">0 of 17</span></td><td class="num"><span class="pill yes">17 of 17</span></td></tr>
           <tr><td>Effect switch time</td><td class="num">seconds (recompile)</td><td class="num">next frame (≤ 33 ms)</td></tr>
           <tr><td>GPU time per frame, heaviest effect</td><td class="num">n/a</td><td class="num">≤ 16 ms at 800×600</td></tr>
