@@ -251,7 +251,7 @@ a { color: var(--accent); }
           <p>Port all 17 shaders, precompile at startup, live switching, per-effect GPU timing.</p>
           <p class="done"><b>Done when:</b> every effect holds 30 fps and switches on the next frame.</p></li>
         <li><div class="mhead"><span class="mid">M4</span><h3>Integration</h3></div>
-          <p>mpv-compatible socket, <code>player.type = "tube"</code>, loops, end-of-clip, stop/sleep, crash restart, diagnose properties, player.py cleanup.</p>
+          <p>mpv-compatible socket, <code>player.type = "tube"</code>, loops, end-of-clip, stop/sleep, crash restart, diagnose properties, player.py cleanup. YouTube downloads go through the 800×600 H.264 conversion before caching.</p>
           <p class="done"><b>Done when:</b> the panel drives playback and effects end to end and <code>tests/smoke.py</code> passes.</p></li>
         <li><div class="mhead"><span class="mid">M5</span><h3>Soak &amp; rollout</h3></div>
           <p>One-hour soak with the effect randomizer on: CPU, temperature, throttling, memory growth. README and config updates; mpv kept as a fallback type.</p>
@@ -284,7 +284,7 @@ a { color: var(--accent); }
           <tr><td>VC4 imports the decoder's YUV dma-buf slowly or not at all as one external image</td><td>Import Y, U and V planes as separate single-channel textures and convert YUV→RGB inside the effect shader (still one pass, still no copies)</td></tr>
           <tr><td>bcm2835-codec quirks: buffer counts, source-change handling, H.264 High-profile levels</td><td>Test both existing clip types first in M2; adjust buffer counts; conversion settings can target Main profile if needed</td></tr>
           <tr><td>Screen reports no preferred mode (mpv warned about this)</td><td>Explicit <code>display.mode</code> in config (e.g. 800×600@60), else the first mode</td></tr>
-          <tr><td>A YouTube download arrives as VP9/AV1 (no hardware decoder)</td><td>Require <code>avc1</code> in the yt-dlp format string, or convert it like an upload</td></tr>
+          <tr><td>A YouTube download arrives as VP9/AV1 (no hardware decoder)</td><td>Every download is converted to 800×600 H.264 like an upload (decided; M4)</td></tr>
           <tr><td>The renderer crashes</td><td>player.py's watchdog restarts it and restores clip, loops and effect, as it does for mpv today</td></tr>
           <tr><td>The new path isn't ready or misbehaves</td><td><code>player.type = "mpv"</code> stays available (no effects, as today)</td></tr>
         </tbody>
@@ -297,7 +297,7 @@ a { color: var(--accent); }
       <ul>
         <li><b>Screen mode:</b> the screen offers 23 modes from 640×480 to 1920×1080 and marks none as preferred, so mpv (and tube-render by default) picked 1920×1080: about 4.3× the pixels of an 800×600 clip on every frame. Plan: default to 800×600@60 (matches the clips, no scaling) unless the panel's native resolution turns out to be different. Configurable as <code>--mode</code>.</li>
         <li><b>Display power:</b> <code>vcgencmd display_power</code> doesn't work under KMS (README item 5). tube-render could switch the screen off itself with the KMS <code>DPMS</code> property, replacing the display commands.</li>
-        <li><b>YouTube codec:</b> require H.264 in yt-dlp, or convert non-H.264 downloads?</li>
+        <li><b>YouTube codec and size:</b> <span class="pill yes">decided 2026-11-25</span> every clip, upload or download, is converted to 800×600 H.264. YouTube downloads currently skip conversion: they're cached as fetched (854×480 today), and the format string falls back to VP9/AV1 when there's no H.264 version, which the Pi Zero can't hardware-decode. Fix in M4: send each download through the existing conversion queue before it's cached. Cost: one low-priority conversion per video on first play, so it starts later the first time. The renderer still accepts any size at no cost (the quad stretches it).</li>
       </ul>
     </section>
 
