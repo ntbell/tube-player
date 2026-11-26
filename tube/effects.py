@@ -119,8 +119,8 @@ class EffectEngine:
         rnd = {"duration": dict(s["randomizer"]["duration"])}
         pos = s["knob_pos"]
         if "mode" in patch:
-            if patch["mode"] not in ("fixed", "random"):
-                raise TubeError("bad_settings", 'Mode must be "fixed" (One effect) or "random".')
+            if patch["mode"] not in ("fixed", "sequential", "random"):
+                raise TubeError("bad_settings", 'Mode must be "fixed" (One), "sequential" or "random".')
             eff["mode"] = patch["mode"]
         if "effect_id" in patch:
             if patch["effect_id"] not in IDS:
@@ -166,8 +166,13 @@ class EffectEngine:
             return self._rolled, (None if self._next_roll == math.inf else self._next_roll - now), None
         d = s["randomizer"]["duration"]
         dur = d["fixed"] if d["mode"] == "fixed" else random.uniform(d["min"], d["max"])
-        # Uniform pick over every effect (None included); repeats are allowed.
-        self._rolled = random.choice(IDS)
+        if eff["mode"] == "sequential":
+            # The next effect in list order, starting after the one on screen (or the chosen one).
+            cur = self._rolled if self._rolled in IDS else (self.active if self.active in IDS else eff["effect_id"])
+            self._rolled = IDS[(IDS.index(cur) + 1) % len(IDS)] if cur in IDS else IDS[0]
+        else:
+            # Uniform pick over every effect (None included); repeats are allowed.
+            self._rolled = random.choice(IDS)
         self._next_roll = math.inf  # the dwell starts once the screen has actually switched
         return self._rolled, None, dur
 

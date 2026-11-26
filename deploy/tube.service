@@ -9,6 +9,8 @@ Group=tube
 SupplementaryGroups=video render input
 WorkingDirectory=/opt/tube
 ExecStart=/usr/bin/python3 -m tube /etc/tube/config.json
+# Keep Python's bytecode cache out of /opt/tube so deploys can replace the app folder cleanly.
+Environment=PYTHONPYCACHEPREFIX=/var/lib/tube/pycache
 Restart=always
 Nice=-5
 RestartSec=3

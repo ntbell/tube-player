@@ -7,7 +7,7 @@ from . import config
 from .util import TubeError
 
 FIT = ["stretch", "fit", "fill"]
-SCALE = ["bicubic", "bilinear", "lanczos", "neighbor", "spline"]
+SCALE = ["fast_bilinear", "bicubic", "bilinear", "lanczos", "neighbor", "spline"]
 
 
 def S(key, label, group, kind, help="", restart=False, advanced=False, hidden=False, **kw):
@@ -17,31 +17,31 @@ def S(key, label, group, kind, help="", restart=False, advanced=False, hidden=Fa
 
 
 SCHEMA = [
-    S("lan_only", "Only accept connections from the local network", "Network & access", "bool",
-      "Refuses any request that doesn't come from a private address."),
+    S("lan_only", "Only allow devices on your home network", "Network & access", "bool",
+      "Blocks any request that doesn't come from your local network."),
     S("session_days", "Stay signed in for (days)", "Network & access", "int", min=1, max=365),
     S("bind", "Listen address", "Network & access", "text",
       "0.0.0.0 listens on every network interface.", restart=True, hidden=True),
-    S("port", "Port", "Network & access", "int", "After a restart the panel moves to this port.",
+    S("port", "Port", "Network & access", "int", "The panel's address uses this port after a restart (80 means no port in the address).",
       restart=True, min=1, max=65535),
-    S("storage", "Storage drives (tried in order)", "Storage", "storage",
-      "New clips go to the first drive with room, keeping its reserve free. A drive with a mount point "
-      "is skipped when it isn't mounted.", restart=True),
-    S("max_upload_gb", "Largest file accepted (GB)", "Storage", "float", min=0.01, max=1000),
-    S("cache.max_gb", "YouTube cache size (GB)", "Storage", "float",
-      "Oldest videos are removed first. The video that's playing is never removed.", min=0, max=1000),
-    S("cache.dir", "YouTube cache folder", "Storage", "text",
-      "Leave blank to keep the cache on the first available drive.", nullable=True),
-    S("transcode.fit", "Clips that aren't the screen's shape", "Conversion", "select",
-      "Stretch fills the screen. Fit adds black bars. Fill crops. Applies to clips converted from now on.",
+    S("storage", "Drives for clips (used in order)", "Storage", "storage",
+      "New clips go on the first drive with room, keeping its reserve free. A drive with a mount point "
+      "is skipped while it's unplugged.", restart=True),
+    S("max_upload_gb", "Largest upload (GB)", "Storage", "float", min=0.01, max=1000),
+    S("cache.max_gb", "Space for YouTube videos (GB)", "Storage", "float",
+      "When it's full, the oldest videos are removed first (they download again if played). The one playing is never removed.", min=0, max=1000),
+    S("cache.dir", "Folder for YouTube videos", "Storage", "text",
+      "Leave blank to keep them on the first available drive.", nullable=True),
+    S("transcode.fit", "Clips that aren't the screen's shape (4:3)", "Conversion", "select",
+      "Stretch fills the screen (shapes may look wider). Fit adds black bars. Fill crops the edges. Applies to clips converted from now on.",
       choices=FIT),
     S("transcode.width", "Screen width (px)", "Conversion", "int", "Applies to clips converted from now on.",
       min=160, max=1920),
     S("transcode.height", "Screen height (px)", "Conversion", "int", "Applies to clips converted from now on.",
       min=120, max=1080),
-    S("transcode.scale_flags", "Scaling method", "Conversion", "select",
-      "Neighbor keeps pixel art crisp.", choices=SCALE),
-    S("transcode.fps_max", "Highest frame rate (fps)", "Conversion", "int", min=1, max=60),
+    S("transcode.scale_flags", "Scaling quality", "Conversion", "select",
+      "fast_bilinear converts fastest on the Pi. bicubic and lanczos are a little sharper but take about twice as long. neighbor keeps pixel art crisp.", choices=SCALE),
+    S("transcode.fps_max", "Highest frame rate (fps)", "Conversion", "int", "Clips with more frames per second are reduced to this.", min=1, max=60),
     S("thumbnail.width", "Thumbnail width (px)", "Conversion", "int", min=60, max=800, hidden=True),
     S("thumbnail.height", "Thumbnail height (px)", "Conversion", "int", min=45, max=600, hidden=True),
     S("transcode.video_args", "ffmpeg video encoder arguments (one per line)", "Conversion", "lines",
@@ -65,8 +65,8 @@ SCHEMA = [
     S("player.type", "Video player", "Player", "select",
       "tube plays with live effects; mpv is the old player (no effects on a Pi Zero); mock only logs (testing).",
       restart=True, choices=["tube", "mpv", "mock"], hidden=True),
-    S("player.shader_timeout_s", "Wait for the screen to switch an effect (seconds)", "Player", "int",
-      "If effects switch slowly on your Pi, raise this so tube doesn't give up early.", min=5, max=300),
+    S("player.shader_timeout_s", "How long to wait for an effect to switch (seconds)", "Player", "int",
+      "Effects switch instantly with tube's own player; this only matters with the old mpv player.", min=5, max=300),
     S("player.render_mode", "Screen mode", "Player", "text",
       "Like 800x600@60. Empty picks 800x600@60 when the screen offers it (clips are 800x600, so nothing is scaled).",
       restart=True, advanced=True, nullable=True),

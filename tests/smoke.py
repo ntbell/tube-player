@@ -199,9 +199,11 @@ try:
     cookie = r.headers["Set-Cookie"].split(";")[0]
     ok(s == 200 and "HttpOnly" in r.headers["Set-Cookie"], "login sets cookie")
     s, body, r = req("GET", "/")
-    ok(s == 200 and b"Prepare" in body and b"bars" not in body, "page served, tabs present, no colour bar")
+    ok(s == 200 and b">Clips<" in body and b">Playback<" in body and b">Settings<" in body, "page served, tabs present")
     ok(b"[hidden] { display:none !important; }" in body, "hidden tabs really are hidden (display:grid can't override it)")
-    ok(b"inset 0 0 14px" in body and b"0 0 0 9px" not in body, "selected effect pulses on the inside of the button")
+    ok(b"color-scheme:dark" in body and b"viewport-fit=cover" in body, "dark theme with native dark controls; phone safe areas")
+    ok(b"@keyframes pulse" in body and b"box-shadow:inset" not in body, "the effect on screen pulses with a cheap opacity animation")
+    ok(b"Now playing" not in body, "no Now playing section")
     s, _, r2 = req("GET", "/", headers={"If-None-Match": r.headers["ETag"]})
     ok(s == 304, "page is cached with an ETag (304 on reload)")
     ok(req("POST", "/api/knob/next", headers={"X-Requested-With": ""})[0] == 403, "POST without header blocked")
@@ -304,7 +306,12 @@ try:
     print("effects + knob")
     s, j, _ = req("GET", "/api/effects")
     cat = j["catalog"]
-    ok(len(cat) == 17 and cat[0]["id"] == "none", "17 effects, None first")
+    ok(len(cat) == 33 and cat[0]["id"] == "none", "33 effects, None first")
+    ok(all((p := os.path.join(os.path.dirname(fxmod.__file__), "..", "render", "shaders", c["id"] + ".frag")) and os.path.exists(p) for c in cat)
+       or not os.path.isdir(os.path.join(os.path.dirname(fxmod.__file__), "..", "render")), "every effect has a renderer shader")
+    s, j, _ = req("PUT", "/api/effects", {"mode": "sequential"})
+    ok(s == 200 and j.get("mode", "sequential") == "sequential" and req("PUT", "/api/effects", {"mode": "sideways"})[0] == 400, "Sequential effect mode accepted; unknown modes rejected")
+    req("PUT", "/api/effects", {"mode": "fixed", "effect_id": "none"})
     ok(len(j["knob_effects"]) == 13 and j["knob_effects"][0] == "none" and "rotate180" not in j["knob_effects"], "13 knob positions, None first, no rotate 180")
     ok(sorted(c["knob"] for c in cat if c["knob"]) == list(range(1, 14)), "knob positions numbered 1-13")
     ok(any(e["cost"] == "medium" for e in cat), "heavy effects flagged")
@@ -375,6 +382,17 @@ try:
     gaps = [spans[i + 1][0] - spans[i][1] for i in range(1, len(spans) - 1)]
     ok(gaps and all(g >= 0.9 for g in gaps), "random dwell is timed from when the screen switched, not before (gaps %s s)" % [round(g, 2) for g in gaps])
     eng2.stop()
+
+    seen = []
+    eng6 = fxmod.EffectEngine(Store(os.path.join(_t.mkdtemp(), "db.json")), lambda: (False, "clip"),
+                              lambda p: seen.append(os.path.splitext(os.path.basename(p))[0] if p else "none"))
+    eng6.update({"mode": "fixed", "effect_id": "sepia"})
+    eng6.update({"mode": "sequential", "randomizer": {"duration": {"mode": "fixed", "fixed": 1}}})
+    eng6.start()
+    wait(lambda: len(seen) >= 3, "three sequential switches", 8)
+    eng6.stop()
+    i = fxmod.IDS.index("sepia")
+    ok(seen[:3] == [fxmod.IDS[(i + k) % len(fxmod.IDS)] for k in (1, 2, 3)], "Sequential steps through effects in list order after the chosen one: %s" % seen[:3])
 
     calls = []
 
