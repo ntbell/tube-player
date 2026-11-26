@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+import copy
+import json
+import os
+
+DEFAULTS = {
+    "bind": "0.0.0.0",
+    "port": 80,
+    "password": "change-me",
+    "allow_advanced_settings": False,  # config-file only: lets the Settings tab edit command-running values
+    "session_days": 30,
+    "lan_only": True,
+    "data_dir": "/var/lib/tube",
+    # Storage roots are tried in order: the first one with room wins.
+    "storage": [
+        {"name": "SD", "path": "/var/lib/tube/clips", "min_free_gb": 2},
+    ],
+    "max_upload_gb": 10,
+    "cache": {"max_gb": 5.0, "dir": None},
+    "player": {
+        "type": "mpv",  # "mpv" or "mock"
+        "mpv_path": "mpv",
+        "socket": "/run/tube/mpv.sock",
+        "extra_args": [],
+        "shader_timeout_s": 30,  # how long to wait for mpv to switch an effect on a slow Pi
+    },
+    "display": {"off_command": None, "on_command": None},
+    "knob": {"enabled": False, "device": None, "invert": False, "events_per_notch": 1},
+    "transcode": {
+        "ffmpeg": "ffmpeg",
+        "ffprobe": "ffprobe",
+        "width": 800,
+        "height": 600,
+        "fit": "stretch",  # stretch | fit (black bars) | fill (crop)
+        "scale_flags": "bicubic",  # "neighbor" keeps pixel art crisp
+        "fps_max": 30,
+        "video_args": ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23"],
+    },
+    "thumbnail": {"width": 240, "height": 180},
+    "youtube": {
+        "yt_dlp": "yt-dlp",
+        "format": "bv*[vcodec^=avc1][height<=480]/bv*[height<=480]/b[height<=480]",
+        "timeout_s": 900,
+    },
+}
+
+
+def _merge(base: dict, over: dict) -> dict:
+    for k, v in over.items():
+        if isinstance(v, dict) and isinstance(base.get(k), dict):
+            _merge(base[k], v)
+        else:
+            base[k] = v
+    return base
+
+
+def load(path: str | None = None) -> dict:
+    path = path or os.environ.get("TUBE_CONFIG")
+    cfg = copy.deepcopy(DEFAULTS)
+    if path:
+        with open(path, "r", encoding="utf-8") as f:
+            _merge(cfg, json.load(f))
+    cfg["_file_values"] = copy.deepcopy({k: v for k, v in cfg.items() if not k.startswith("_")})
+    ov_path = os.path.join(cfg["data_dir"], "settings.json")
+    cfg["_overrides_path"] = ov_path
+    cfg["_overrides"] = {}
+    if os.path.exists(ov_path):
+        with open(ov_path, "r", encoding="utf-8") as f:
+            cfg["_overrides"] = json.load(f)
+        for dotted, value in cfg["_overrides"].items():
+            set_path(cfg, dotted, value)
+    return cfg
+
+
+def get_path(cfg: dict, dotted: str):
+    cur = cfg
+    for part in dotted.split("."):
+        cur = cur[part]
+    return cur
+
+
+def set_path(cfg: dict, dotted: str, value):
+    parts = dotted.split(".")
+    cur = cfg
+    for part in parts[:-1]:
+        cur = cur.setdefault(part, {})
+    cur[parts[-1]] = value
+
+
+def save_overrides(cfg: dict):
+    tmp = cfg["_overrides_path"] + ".tmp"
+    os.makedirs(os.path.dirname(cfg["_overrides_path"]), exist_ok=True)
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(cfg["_overrides"], f, indent=1)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, cfg["_overrides_path"])

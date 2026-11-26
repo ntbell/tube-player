@@ -1,0 +1,54 @@
+{
+  "port": 80,
+  "password": "change-me",
+  "data_dir": "/var/lib/tube",
+  "allow_advanced_settings": false,
+  "storage": [
+    {
+      "name": "USB",
+      "path": "/mnt/usb/tube",
+      "mount_point": "/mnt/usb",
+      "min_free_gb": 0
+    },
+    {
+      "name": "SD",
+      "path": "/var/lib/tube/clips",
+      "min_free_gb": 2
+    }
+  ],
+  "max_upload_gb": 10,
+  "cache": {
+    "max_gb": 5
+  },
+  "player": {
+    "type": "mpv",
+    "socket": "/run/tube/mpv.sock",
+    "extra_args": [
+      "--vo=gpu",
+      "--gpu-context=drm",
+      "--hwdec=v4l2m2m-copy",
+      "--cache=no",
+      "--demuxer-max-bytes=8MiB",
+      "--gpu-shader-cache-dir=/var/lib/tube/shader-cache"
+    ]
+  },
+  "display": {
+    "off_command": "vcgencmd display_power 0",
+    "on_command": "vcgencmd display_power 1"
+  },
+  "knob": {
+    "enabled": false,
+    "device": "/dev/input/by-path/platform-rotary@11-event",
+    "invert": false,
+    "events_per_notch": 1
+  },
+  "transcode": {
+    "fit": "stretch",
+    "video_args": [
+      "-c:v",
+      "h264_v4l2m2m",
+      "-b:v",
+      "3M"
+    ]
+  }
+}

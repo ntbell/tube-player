@@ -1,0 +1,20 @@
+[Unit]
+Description=tube video player and control panel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=tube
+Group=tube
+SupplementaryGroups=video render input
+WorkingDirectory=/opt/tube
+ExecStart=/usr/bin/python3 -m tube /etc/tube/config.json
+Restart=always
+Nice=-5
+RestartSec=3
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+RuntimeDirectory=tube
+StateDirectory=tube
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,8 @@
+{
+  "bind": "127.0.0.1",
+  "port": 8080,
+  "password": "dev",
+  "data_dir": "./dev-data",
+  "storage": [{"name": "Local", "path": "./dev-data/clips", "min_free_gb": 0}],
+  "player": {"type": "mock"}
+}

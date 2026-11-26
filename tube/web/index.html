@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tube</title>
+<style>
+  :root { --paper:#F6F7F3; --panel:#E7EAE5; --ink:#1B2326; --mute:#566266; --line:#C5CAC3;
+          --blue:#2D4EA2; --red:#B3321F; --amber:#8A6A00; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  header { display:flex; align-items:center; gap:.9rem; padding:.8rem 1.25rem; flex-wrap:wrap; }
+  header h1 { margin:0; font-size:1.8rem; letter-spacing:-.02em; }
+  header .addr { color:var(--mute); }
+  header .pill { padding:.2rem .7rem; border-radius:99px; background:var(--panel); font-weight:600; }
+  header .pill.asleep { background:var(--ink); color:var(--paper); }
+  header .sleepbtn { margin-left:auto; }
+  nav.tabs { display:flex; gap:.2rem; padding:0 1.25rem; border-bottom:2px solid var(--line); }
+  nav.tabs button { border:0; border-bottom:4px solid transparent; border-radius:0; background:none; padding:.6rem 1rem; font-weight:600; color:var(--mute); margin-bottom:-2px; }
+  nav.tabs button[aria-selected=true] { color:var(--ink); border-bottom-color:var(--blue); }
+  .wrap { max-width:1280px; margin:0 auto; padding:1.2rem 1.25rem 3rem; }
+  .cols { display:grid; gap:2rem; grid-template-columns:minmax(0,1fr); }
+  @media (min-width:960px) { .cols { grid-template-columns:minmax(0,1fr) 340px; } .cols > aside { position:sticky; top:1rem; align-self:start; } }
+  .narrow { max-width:780px; }
+  h2 { font-size:1.05rem; margin:0 0 .6rem; }
+  section { margin-bottom:1.9rem; }
+  section.rule { padding-top:1rem; border-top:2px solid var(--line); }
+  button, select, input, textarea { font:inherit; color:inherit; }
+  button { cursor:pointer; border:1px solid var(--line); background:#fff; border-radius:3px; padding:.45rem .8rem; }
+  button:hover { border-color:var(--ink); }
+  button.primary { background:var(--blue); border-color:var(--blue); color:#fff; font-weight:600; }
+  button.danger { color:var(--red); }
+  button:disabled { opacity:.5; cursor:default; }
+  :focus-visible { outline:3px solid #7C95E0; outline-offset:2px; }
+  input[type=number], input[type=url], input[type=text], input[type=password], input[type=time], select, textarea
+    { padding:.4rem .55rem; border:1px solid var(--line); border-radius:3px; background:#fff; }
+  input:disabled, select:disabled, textarea:disabled { background:var(--panel); color:var(--mute); }
+  textarea { width:100%; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:.9rem; }
+  .row { display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; }
+  .row.nowrap { flex-wrap:nowrap; }
+  @media (max-width:520px) { .row.nowrap { flex-wrap:wrap; } }
+  .mute { color:var(--mute); }
+  .small { font-size:.85rem; }
+  .err { color:var(--red); }
+  .warn { color:var(--amber); }
+
+  /* clips */
+  .toolbar { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; margin-bottom:.8rem; }
+  #clips { list-style:none; margin:0; padding:0; display:grid; gap:1.3rem 1rem; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); }
+  .thumbwrap { position:relative; }
+  .clip .thumb { position:relative; display:block; width:100%; aspect-ratio:4/3; padding:0; border:0; border-radius:3px; overflow:hidden; background:#2a3336; }
+  .clip .thumb img { width:100%; height:100%; object-fit:cover; display:block; }
+  .clip.off .thumb img { opacity:.4; }
+  .clip .thumb .ph { position:absolute; inset:0; display:grid; place-items:center; color:#9aa6a9; text-align:center; padding:.5rem; font-size:.85rem; }
+  .clip.current .thumb { outline:4px solid var(--blue); outline-offset:2px; }
+  .check { position:absolute; left:6px; top:6px; width:30px; height:30px; display:grid; place-items:center; background:#fff; border-radius:3px; box-shadow:0 0 0 1px var(--line); cursor:pointer; }
+  .check input { width:20px; height:20px; margin:0; cursor:pointer; }
+  .badge { position:absolute; right:6px; top:6px; background:#D1402F; color:#fff; font-weight:700; font-size:.75rem; padding:.1rem .45rem; border-radius:2px; pointer-events:none; }
+  .nowtag { position:absolute; right:6px; bottom:6px; background:var(--blue); color:#fff; font-weight:700; font-size:.75rem; padding:.1rem .45rem; border-radius:2px; pointer-events:none; }
+  .bar { height:6px; background:var(--line); border-radius:3px; overflow:hidden; margin:.35rem 0; }
+  .bar > div { height:100%; background:var(--blue); }
+  .clip .name { font-weight:600; margin-top:.4rem; overflow-wrap:anywhere; }
+  .clip .info { font-size:.85rem; color:var(--mute); }
+  .acts { display:flex; gap:.3rem; flex-wrap:wrap; margin-top:.4rem; }
+  .acts button { padding:.25rem .55rem; font-size:.85rem; }
+  .empty { padding:2rem 1rem; border:2px dashed var(--line); border-radius:3px; color:var(--mute); }
+
+  /* upload */
+  .drop { border:2px dashed var(--line); border-radius:3px; padding:1rem; text-align:center; color:var(--mute); }
+  .drop.over { border-color:var(--blue); background:#EAEFFB; }
+  #uploads { list-style:none; margin:.6rem 0 0; padding:0; }
+  #uploads li { padding:.35rem 0; border-top:1px solid var(--line); font-size:.9rem; }
+  #uploads .nm { overflow-wrap:anywhere; }
+
+  /* playback + effects */
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:3px; overflow:hidden; margin-bottom:.7rem; }
+  .seg button { border:0; border-radius:0; background:#fff; }
+  .seg button[aria-pressed=true] { background:var(--ink); color:#fff; }
+  .chips { display:flex; flex-wrap:wrap; gap:.4rem; }
+  .chip { position:relative; }
+  .chip .k { font-size:.7rem; color:var(--mute); margin-left:.35rem; }
+  .chip.heavy::after { content:" •"; color:var(--amber); }
+  .chip.sel { background:var(--blue); border-color:var(--blue); color:#fff; }
+  .chip.sel .k { color:#C9D5F5; }
+  .chip.sel.heavy::after { color:#FFE08A; }
+  .chip.active { --glow:rgba(45,78,162,.55); border-color:var(--blue); animation:pulse 1.3s ease-in-out infinite; }
+  .chip.active.sel { --glow:rgba(255,255,255,.65); }
+  @keyframes pulse { 0%, 100% { box-shadow:inset 0 0 0 0 var(--glow); } 50% { box-shadow:inset 0 0 14px 4px var(--glow); } }
+  @media (prefers-reduced-motion:reduce) { .chip.active { animation:none; box-shadow:inset 0 0 0 3px var(--glow); } }
+  .field { display:flex; gap:.4rem; align-items:center; }
+  .field input[type=number] { width:5.2rem; }
+  .help { margin:.3rem 0 0; }
+
+  /* storage */
+  .store { margin-bottom:.8rem; }
+  .store .bar { height:10px; display:flex; }
+  .store .bar .used { background:var(--blue); }
+  .store .bar .other { background:#97A0A4; }
+
+  /* settings */
+  table.sched { border-collapse:collapse; width:100%; max-width:560px; }
+  table.sched th, table.sched td { text-align:left; padding:.35rem .5rem .35rem 0; border-bottom:1px solid var(--line); vertical-align:middle; }
+  table.sched td label.none { display:inline-flex; gap:.25rem; align-items:center; margin-right:.5rem; color:var(--mute); font-size:.85rem; }
+  .setrow { padding:.6rem 0; border-top:1px solid var(--line); }
+  .setrow label.lbl { display:block; font-weight:600; margin-bottom:.25rem; }
+  .setrow input[type=text], .setrow select { width:100%; max-width:420px; }
+  .pwf { display:grid; gap:.2rem; max-width:320px; margin-bottom:.6rem; }
+  .pwf input { width:100%; }
+  .banner { background:#FFF3CF; border:1px solid #E5C95F; padding:.7rem 1rem; border-radius:3px; margin-bottom:1.2rem; }
+  .drives td { padding:.2rem .4rem .2rem 0; }
+  .drives input { width:100%; min-width:6rem; }
+
+  #toast { position:fixed; right:1rem; bottom:1rem; max-width:min(420px,90vw); background:var(--ink); color:#fff; padding:.7rem 1rem; border-radius:3px; display:none; z-index:10; }
+  #toast.show { display:block; }
+  @media (prefers-reduced-motion:no-preference) { .bar > div { transition:width .4s; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>tube</h1>
+  <span class="addr" id="addr"></span>
+  <span class="pill" id="pill">…</span>
+  <button class="sleepbtn" id="sleepBtn">Sleep screen</button>
+</header>
+<nav class="tabs" role="tablist" aria-label="Sections">
+  <button role="tab" id="btn-prepare" aria-selected="true" aria-controls="tab-prepare">Prepare</button>
+  <button role="tab" id="btn-playback" aria-selected="false" aria-controls="tab-playback">Playback</button>
+  <button role="tab" id="btn-settings" aria-selected="false" aria-controls="tab-settings">Settings</button>
+</nav>
+
+<div class="wrap">
+  <!-- PREPARE -->
+  <div id="tab-prepare" role="tabpanel" class="cols">
+    <main>
+      <h2>Clips</h2>
+      <div class="toolbar">
+        <button id="selAll">Select all</button>
+        <button id="selNone">Deselect all</button>
+        <span class="mute small" id="selCount"></span>
+      </div>
+      <ul id="clips"></ul>
+    </main>
+    <aside>
+      <section>
+        <h2>Add clips</h2>
+        <div class="drop" id="drop">
+          <p style="margin:0 0 .5rem">Drop videos or GIFs here</p>
+          <input type="file" id="file" multiple accept="video/*,image/gif" hidden>
+          <button id="pick" class="primary">Choose files</button>
+        </div>
+        <ul id="uploads"></ul>
+        <div class="row" style="margin-top:.4rem"><button id="cancelAll" class="danger" hidden>Cancel uploads</button></div>
+        <form id="yt" class="row" style="margin-top:.8rem">
+          <input type="url" id="ytUrl" placeholder="Paste a YouTube link" aria-label="YouTube link" style="flex:1;min-width:0" required>
+          <button class="primary" id="ytBtn">Add</button>
+        </form>
+      </section>
+      <section class="rule" id="storage"></section>
+    </aside>
+  </div>
+
+  <!-- PLAYBACK -->
+  <div id="tab-playback" role="tabpanel" class="narrow" hidden>
+    <section id="now"></section>
+    <section class="rule" id="pb"></section>
+    <section class="rule" id="fx"></section>
+    <p id="fxWarn" class="warn small" hidden></p>
+  </div>
+
+  <!-- SETTINGS -->
+  <div id="tab-settings" role="tabpanel" class="narrow" hidden>
+    <div id="restartBanner" class="banner" hidden>
+      <b>Restart needed.</b> Some changes only take effect after tube restarts.
+      <button id="restartNow" style="margin-left:.5rem">Restart now</button>
+    </div>
+    <section id="schedule"></section>
+    <div id="settingsBox"></div>
+    <section class="rule" id="pwBox"></section>
+    <section class="rule">
+      <h2>Restart</h2>
+      <p class="mute small" style="margin-top:0">Restarts the tube service (the screen goes blank for a few seconds).</p>
+      <button id="restartBtn">Restart tube</button>
+    </section>
+  </div>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (v === true) el.setAttribute(k, '');
+    else if (v !== false && v != null) el.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(kid));
+  return el;
+}
+// replaceChildren(null) renders the text "null" in browsers, so drop empty values first.
+const fill = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
+const fmtBytes = (n) => { if (n == null) return ''; const u = ['B','KB','MB','GB','TB']; let i = 0; while (n >= 1024 && i < 4) { n /= 1024; i++; } return (i ? n.toFixed(1) : n) + ' ' + u[i]; };
+const fmtDur = (s) => { if (!s) return ''; s = Math.round(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+let toastTimer;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 6000); }
+
+async function api(method, url, body) {
+  const r = await fetch(url, { method, headers: { 'X-Requested-With': 'tube', 'Content-Type': 'application/json' },
+                               body: body === undefined ? undefined : JSON.stringify(body) });
+  if (r.status === 401) { location.href = '/login'; throw new Error('Signed out'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j.error && j.error.message) || ('Request failed (' + r.status + ')'));
+  return j;
+}
+const act = (p) => p.catch((e) => toast(e.message)).finally(refresh);
+
+const S = { clips: [], status: {}, catalog: [], knobEffects: [], storage: null, settings: null, schedule: null, clock: null };
+const lastSig = {};
+function changed(key, data) { const s = JSON.stringify(data); if (lastSig[key] === s) return false; lastSig[key] = s; return true; }
+const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+
+/* ================= tabs ================= */
+const TABS = ['prepare', 'playback', 'settings'];
+let tab = 'prepare', tickN = 0;
+function showTab(t) {
+  if (!TABS.includes(t)) t = 'prepare';
+  tab = t;
+  for (const x of TABS) { $('tab-' + x).hidden = x !== t; $('btn-' + x).setAttribute('aria-selected', String(x === t)); }
+  if (location.hash !== '#' + t) history.replaceState(null, '', '#' + t);
+  if (t === 'settings') loadSettings();
+  tickN = 0; lastSig.clips = null; refresh();
+}
+for (const x of TABS) $('btn-' + x).addEventListener('click', () => showTab(x));
+
+/* ================= header ================= */
+function renderHeader() {
+  const st = S.status, cur = S.clips.find((c) => c.id === st.current_id);
+  $('pill').textContent = st.asleep ? 'Screen asleep' : (cur ? 'Playing' : 'Idle');
+  $('pill').className = 'pill' + (st.asleep ? ' asleep' : '');
+  const b = $('sleepBtn'); b.textContent = st.asleep ? 'Wake screen' : 'Sleep screen'; b.className = 'sleepbtn' + (st.asleep ? ' primary' : '');
+}
+$('sleepBtn').addEventListener('click', () => act(api('POST', '/api/power', { state: S.status.asleep ? 'wake' : 'sleep' })));
+
+/* ================= PREPARE: clips ================= */
+function setSelected(ids, value) {
+  S.clips.forEach((c) => { if (ids.includes(c.id)) c.selected = value; });
+  renderClips();
+}
+function renderClips() {
+  const ul = $('clips'); ul.replaceChildren();
+  const n = S.clips.filter((c) => c.selected).length;
+  $('selCount').textContent = S.clips.length ? n + ' of ' + S.clips.length + ' selected for playback' : '';
+  $('selAll').disabled = $('selNone').disabled = !S.clips.length;
+  if (!S.clips.length) { ul.append(h('li', { class: 'empty' }, 'No clips yet. Add a video or GIF, or paste a YouTube link.')); return; }
+  S.clips.forEach((c, i) => {
+    const cur = S.status.current_id === c.id;
+    const busy = c.status === 'queued' || c.status === 'processing';
+    const thumb = h('button', { class: 'thumb', 'aria-label': 'Play ' + c.name, disabled: !c.available, onclick: () => act(api('POST', '/api/clips/' + c.id + '/play')) },
+      c.thumb ? h('img', { src: c.thumb, alt: '', loading: 'lazy' }) : h('div', { class: 'ph' }, busy ? 'Converting…' : c.status === 'failed' ? 'Failed' : 'No preview'),
+      c.type === 'youtube' ? h('span', { class: 'badge' }, 'YouTube') : null,
+      cur ? h('span', { class: 'nowtag' }, S.status.loading_id === c.id ? 'Fetching' : 'Playing') : null);
+    const box = h('input', { type: 'checkbox', checked: !!c.selected, 'aria-label': 'Include ' + c.name + ' in playback' });
+    box.addEventListener('change', () => { setSelected([c.id], box.checked); act(api('PATCH', '/api/clips/' + c.id, { selected: box.checked })); });
+    const pr = c.progress;
+    const info = [fmtDur(c.duration), c.type === 'youtube' ? 'via cache' : (fmtBytes(c.size) + (c.root ? ' on ' + c.root : ''))].filter(Boolean).join(' · ');
+    ul.append(h('li', { class: 'clip' + (cur ? ' current' : '') + (c.selected ? '' : ' off') },
+      h('div', { class: 'thumbwrap' }, thumb, h('label', { class: 'check', title: 'Include in playback' }, box)),
+      h('div', { class: 'name' }, c.name),
+      busy ? h('div', {}, h('div', { class: 'bar' }, h('div', { style: 'width:' + Math.round(((pr && pr.progress) || 0) * 100) + '%' })),
+                 h('div', { class: 'info' }, pr && pr.state === 'running' ? 'Converting ' + Math.round(pr.progress * 100) + '%' : 'Waiting to convert')) : h('div', { class: 'info' }, info),
+      c.status === 'failed' ? h('div', { class: 'err info' }, c.error) : null,
+      S.status.error && S.status.error.clip_id === c.id ? h('div', { class: 'err info' }, S.status.error.message) : null,
+      h('div', { class: 'acts' },
+        busy ? h('button', { class: 'danger', onclick: () => act(api('DELETE', '/api/clips/' + c.id)) }, 'Cancel') : [
+          h('button', { 'aria-label': 'Move ' + c.name + ' earlier', disabled: i === 0, onclick: () => move(i, -1) }, '↑'),
+          h('button', { 'aria-label': 'Move ' + c.name + ' later', disabled: i === S.clips.length - 1, onclick: () => move(i, 1) }, '↓'),
+          h('button', { onclick: () => rename(c) }, 'Rename'),
+          h('button', { class: 'danger', onclick: () => { if (confirm('Delete “' + c.name + '”?')) act(api('DELETE', '/api/clips/' + c.id)); } }, 'Delete')])));
+  });
+}
+function move(i, d) {
+  const ids = S.clips.map((c) => c.id); [ids[i], ids[i + d]] = [ids[i + d], ids[i]];
+  act(api('PUT', '/api/clips/order', { ids }));
+}
+function rename(c) { const n = prompt('Clip name', c.name); if (n && n.trim()) act(api('PATCH', '/api/clips/' + c.id, { name: n.trim() })); }
+$('selAll').addEventListener('click', () => { setSelected(S.clips.map((c) => c.id), true); act(api('PUT', '/api/clips/selection', { selected: true })); });
+$('selNone').addEventListener('click', () => { setSelected(S.clips.map((c) => c.id), false); act(api('PUT', '/api/clips/selection', { selected: false })); });
+
+/* ================= PREPARE: uploads ================= */
+const rows = []; let busyUp = false, curXhr = null, rowSeq = 0;
+function errOf(x) { try { return JSON.parse(x.responseText).error.message; } catch (e) { return 'Upload failed (' + x.status + ')'; } }
+function renderUploads() {
+  const ul = $('uploads'); ul.replaceChildren(...rows.map((r) => h('li', {},
+    h('div', { class: 'nm' }, r.name, ' ', h('span', { class: 'mute' }, fmtBytes(r.size))),
+    r.state === 'uploading' ? h('div', { class: 'bar' }, h('div', { style: 'width:' + Math.round(r.pct * 100) + '%' })) : null,
+    h('div', { class: r.state === 'error' ? 'err' : 'mute' },
+      { waiting: 'Waiting', checking: 'Checking space…', uploading: 'Uploading ' + Math.round(r.pct * 100) + '%',
+        done: 'Uploaded. Converting in the clip list.', canceled: 'Canceled', error: r.msg }[r.state],
+      r.state === 'error' || r.state === 'canceled' ? [' ', h('button', { onclick: () => { rows.splice(rows.indexOf(r), 1); renderUploads(); } }, 'Dismiss')] : null))));
+  const anyBusy = rows.some((r) => ['waiting', 'checking', 'uploading'].includes(r.state)) || S.clips.some((c) => c.status === 'queued' || c.status === 'processing');
+  $('cancelAll').hidden = !anyBusy;
+}
+function addFiles(files) {
+  for (const f of files) rows.push({ id: ++rowSeq, file: f, name: f.name, size: f.size, state: 'waiting', pct: 0, msg: '' });
+  renderUploads(); pump();
+}
+async function pump() {
+  if (busyUp) return; busyUp = true;
+  for (let r; (r = rows.find((x) => x.state === 'waiting')); ) await uploadOne(r);
+  busyUp = false;
+}
+async function uploadOne(r) {
+  r.state = 'checking'; renderUploads();
+  try { r.uploadId = (await api('POST', '/api/uploads/check', { name: r.name, size: r.size })).upload_id; }
+  catch (e) { r.state = 'error'; r.msg = e.message; renderUploads(); return; }
+  r.state = 'uploading'; renderUploads();
+  await new Promise((resolve) => {
+    const x = curXhr = new XMLHttpRequest();
+    x.open('PUT', '/api/uploads/' + r.uploadId);
+    x.setRequestHeader('X-Requested-With', 'tube');
+    x.upload.onprogress = (e) => { r.pct = e.lengthComputable ? e.loaded / e.total : 0; renderUploads(); };
+    x.onload = () => { if (x.status === 201) { r.state = 'done'; setTimeout(() => { const i = rows.indexOf(r); if (i >= 0 && r.state === 'done') { rows.splice(i, 1); renderUploads(); } }, 4000); } else { r.state = 'error'; r.msg = errOf(x); } resolve(); };
+    x.onerror = () => { if (r.state !== 'canceled') { r.state = 'error'; r.msg = 'Connection lost during upload.'; } resolve(); };
+    x.onabort = () => { r.state = 'canceled'; resolve(); };
+    x.send(r.file);
+  });
+  curXhr = null; renderUploads(); refresh();
+}
+async function cancelAll() {
+  rows.forEach((r) => { if (r.state === 'waiting') r.state = 'canceled'; });
+  if (curXhr) curXhr.abort();
+  await act(api('DELETE', '/api/jobs')); renderUploads();
+}
+$('pick').onclick = () => $('file').click();
+$('file').onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
+$('cancelAll').onclick = cancelAll;
+const drop = $('drop');
+['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', (e) => addFiles([...e.dataTransfer.files]));
+$('yt').addEventListener('submit', async (e) => {
+  e.preventDefault(); const b = $('ytBtn'); b.disabled = true; b.textContent = 'Adding…';
+  try { await api('POST', '/api/clips/youtube', { url: $('ytUrl').value }); $('ytUrl').value = ''; }
+  catch (err) { toast(err.message); }
+  b.disabled = false; b.textContent = 'Add'; refresh();
+});
+
+/* ================= PREPARE: storage ================= */
+function renderStorage() {
+  const s = S.storage; if (!s) return;
+  const box = $('storage'); fill(box, h('h2', {}, 'Storage'),
+    ...s.roots.map((r) => {
+      if (!r.available) return h('div', { class: 'store' }, h('b', {}, r.name), h('div', { class: 'warn' }, 'Unavailable: ' + r.reason));
+      const clipPct = r.clips_bytes / r.total * 100, otherPct = Math.max(0, (r.total - r.free) / r.total * 100 - clipPct);
+      return h('div', { class: 'store' },
+        h('div', { class: 'row' }, h('b', {}, r.name), h('span', { class: 'mute' }, fmtBytes(r.free) + ' free of ' + fmtBytes(r.total))),
+        h('div', { class: 'bar', title: 'Clips ' + fmtBytes(r.clips_bytes) },
+          h('span', { class: 'used', style: 'width:' + clipPct + '%' }), h('span', { class: 'other', style: 'width:' + otherPct + '%' })),
+        h('div', { class: 'mute small' }, r.clip_count + ' clips, ' + fmtBytes(r.clips_bytes) + (r.min_free ? ' · keeps ' + fmtBytes(r.min_free) + ' free' : '')));
+    }),
+    h('div', { class: 'store' }, h('div', { class: 'row' }, h('b', {}, 'YouTube cache'), h('span', { class: 'mute' }, fmtBytes(s.cache.used) + ' of ' + fmtBytes(s.cache.cap))),
+      h('div', { class: 'bar' }, h('div', { style: 'width:' + Math.min(100, s.cache.cap ? s.cache.used / s.cache.cap * 100 : 100) + '%' })),
+      h('div', { class: 'mute small' }, (s.cache.drive ? 'On ' + s.cache.drive : s.cache.dir) + (s.cache.cap < s.cache.max ? ' · limited by free space' : ''))),
+    h('div', { class: 'mute small' }, 'Largest file accepted: ' + fmtBytes(s.max_upload) + '. New clips fill the first drive with room.'));
+}
+
+/* ================= PLAYBACK ================= */
+function renderNow() {
+  const st = S.status, cur = S.clips.find((c) => c.id === st.current_id);
+  const n = S.clips.filter((c) => c.selected && c.available).length;
+  fill($('now'), 
+    h('h2', {}, 'Now playing'),
+    h('div', { style: 'font-weight:600' }, cur ? cur.name : 'Nothing yet'),
+    h('div', { class: 'mute small' }, 'Playing from ' + n + ' selected clip' + (n === 1 ? '' : 's') + '. Change the selection on the Prepare tab.'),
+    st.loading_id ? h('div', { class: 'mute' }, 'Fetching from YouTube…') : null,
+    st.error ? h('div', { class: 'err' }, st.error.message) : null,
+    st.display_error ? h('div', { class: 'warn' }, st.display_error) : null,
+    st.player_alive === false ? h('div', { class: 'err' }, 'The video player isn’t running.') : null,
+    h('div', { class: 'row', style: 'margin-top:.5rem' }, h('button', { onclick: () => act(api('POST', '/api/playback/skip')) }, 'Skip to next clip')));
+}
+const HELP = {
+  sequential: 'Clips play in list order. With 0 loops and no max time, each clip plays its full length. Add loops and/or a max time to move on sooner; whichever comes first wins.',
+  random: 'Picks a different clip each time. Moves on after the loops or the max play time, whichever comes first.',
+  one: 'The current clip loops forever. Tap a clip on the Prepare tab to change it.'
+};
+const pushPlayback = debounce(() => {
+  const l = $('pbLoops'), m = $('pbMax'); if (!l || !m) return;
+  act(api('PUT', '/api/playback', { loops: l.value === '' ? NaN : Number(l.value), max_seconds: m.value === '' ? null : Number(m.value) }));
+}, 500);
+function renderPlayback() {
+  const pb = S.status.playback; if (!pb) return;
+  const setMode = (mode) => api('PUT', '/api/playback', { mode }).then((r) => { S.status.playback = r.playback; lastSig.pb = null; renderPlayback(); }).catch((e) => toast(e.message));
+  fill($('pb'), 
+    h('h2', {}, 'Clip playback'),
+    h('div', { class: 'seg', role: 'group', 'aria-label': 'Clip playback mode' },
+      [['sequential', 'Sequential'], ['random', 'Random'], ['one', 'One']].map(([m, label]) =>
+        h('button', { 'aria-pressed': String(pb.mode === m), onclick: () => setMode(m) }, label))),
+    pb.mode === 'one' ? null : h('div', { class: 'row' },
+      h('label', { class: 'field' }, 'Loops', h('input', { type: 'number', id: 'pbLoops', min: 0, step: 1, value: pb.loops, oninput: pushPlayback })),
+      h('label', { class: 'field' }, 'Max play time', h('input', { type: 'number', id: 'pbMax', min: 1, step: 1, value: pb.max_seconds == null ? '' : pb.max_seconds,
+        placeholder: pb.mode === 'random' ? 'required' : 'full length', oninput: pushPlayback }), 'sec')),
+    h('p', { class: 'mute small help' }, HELP[pb.mode], pb.mode === 'one' ? null : ' Loops are extra repeats: 0 plays the clip once.'));
+}
+const pushFx = debounce(() => {
+  const q = (s) => document.querySelector(s); const dm = q('input[name=dm]:checked');
+  if (!dm) return;
+  act(api('PUT', '/api/effects', { randomizer: { duration: { mode: dm.value, fixed: +q('#dFixed').value, min: +q('#dMin').value, max: +q('#dMax').value } } }));
+}, 500);
+function setFx(patch) {
+  const fx = S.status.effects;                       // instant: update the screen first, tell the Pi after
+  if (patch.mode) fx.mode = patch.mode;
+  if (patch.effect_id) { fx.effect_id = patch.effect_id; fx.active = patch.effect_id; const i = S.knobEffects.indexOf(patch.effect_id); if (i >= 0) fx.knob_pos = i; }
+  lastSig.fx = null; renderFx();
+  api('PUT', '/api/effects', patch).catch((e) => toast(e.message)).finally(refresh);
+}
+function knobStep(d) {
+  const fx = S.status.effects; const n = S.knobEffects.length || 13;
+  fx.knob_pos = (fx.knob_pos + d + n) % n; fx.mode = 'fixed'; fx.effect_id = S.knobEffects[fx.knob_pos] || fx.effect_id; fx.active = fx.effect_id;
+  lastSig.fx = null; renderFx();
+  api('POST', '/api/knob/' + (d > 0 ? 'next' : 'prev')).catch((e) => toast(e.message)).finally(refresh);
+}
+function paintActive() {                              // no re-render, so typing in a field is never interrupted
+  const fx = S.status.effects; if (!fx) return;
+  document.querySelectorAll('.chip').forEach((el) => {
+    el.classList.toggle('active', el.dataset.id === fx.active);
+    el.classList.toggle('sel', fx.mode === 'fixed' && el.dataset.id === fx.effect_id);
+    el.setAttribute('aria-pressed', String(fx.mode === 'fixed' && el.dataset.id === fx.effect_id));
+  });
+}
+function renderFx() {
+  const fx = S.status.effects; if (!fx || !S.catalog.length) return;
+  const d = fx.randomizer.duration;
+  fill($('fx'), 
+    h('h2', {}, 'Effects'),
+    h('div', { class: 'seg', role: 'group', 'aria-label': 'Effect mode' },
+      [['fixed', 'One effect'], ['random', 'Random']].map(([m, label]) =>
+        h('button', { 'aria-pressed': String(fx.mode === m), onclick: () => setFx({ mode: m }) }, label))),
+    h('div', { class: 'chips' }, S.catalog.map((e) =>
+      h('button', { class: 'chip' + (e.cost === 'medium' ? ' heavy' : ''), 'data-id': e.id, title: e.description + (e.cost === 'medium' ? ' Heavier on the Pi’s GPU.' : ''),
+                    onclick: () => setFx({ mode: 'fixed', effect_id: e.id }) }, e.name, e.knob ? h('span', { class: 'k' }, e.knob) : null))),
+    h('p', { class: 'mute small help' }, 'Numbers are the knob positions. • marks heavier effects: the first to check if playback stutters.'),
+    h('div', { class: 'row', style: 'margin:.6rem 0' },
+      h('span', { class: 'mute' }, 'Knob'),
+      h('button', { 'aria-label': 'Knob one step back', onclick: () => knobStep(-1) }, '‹'),
+      h('span', { class: 'small' }, 'position ' + (fx.knob_pos + 1) + ' of ' + (S.knobEffects.length || 13)),
+      h('button', { 'aria-label': 'Knob one step forward', onclick: () => knobStep(1) }, '›'),
+      h('span', { class: 'mute small' }, 'Same as turning the real knob: it switches to One effect.')),
+    fx.mode === 'random' ? h('div', { style: 'display:grid;gap:.6rem' },
+      h('div', { class: 'row nowrap' },
+        h('label', { class: 'field' }, h('input', { type: 'radio', name: 'dm', value: 'fixed', checked: d.mode === 'fixed', onchange: pushFx }), 'Fixed'),
+        h('input', { type: 'number', id: 'dFixed', min: 1, max: 3600, value: d.fixed, 'aria-label': 'Fixed seconds', oninput: pushFx }), 'sec'),
+      h('div', { class: 'row nowrap' },
+        h('label', { class: 'field' }, h('input', { type: 'radio', name: 'dm', value: 'range', checked: d.mode === 'range', onchange: pushFx }), 'Random between'),
+        h('input', { type: 'number', id: 'dMin', min: 1, max: 3600, value: d.min, 'aria-label': 'Minimum seconds', oninput: pushFx }), 'and',
+        h('input', { type: 'number', id: 'dMax', min: 1, max: 3600, value: d.max, 'aria-label': 'Maximum seconds', oninput: pushFx }), 'sec'),
+      h('div', { class: 'mute small' }, 'Every effect, including None, is equally likely each time.')) : null);
+  paintActive();
+}
+async function ensureCatalog() {
+  if (S.catalog.length) return;
+  const r = await api('GET', '/api/effects'); S.catalog = r.catalog; S.knobEffects = r.knob_effects;
+}
+function renderPlaybackTab() {
+  const st = S.status; if (!st.playback) return;
+  if (changed('now', [st.current_id, st.loading_id, st.error, st.display_error, st.player_alive, S.clips.map((c) => c.id + c.selected + c.available)])) renderNow();
+  const typing = $('pb').contains(document.activeElement) || $('fx').contains(document.activeElement);
+  if (!typing && changed('pb', st.playback)) renderPlayback();
+  const fx = st.effects, sig = [fx.mode, fx.effect_id, fx.knob_pos, fx.randomizer];
+  if (!typing && changed('fx', sig)) renderFx(); else paintActive();
+  $('fxWarn').hidden = !fx.apply_error; $('fxWarn').textContent = fx.apply_error || '';
+}
+
+/* ================= SETTINGS ================= */
+const DAYS = [['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'], ['thu', 'Thursday'], ['fri', 'Friday'], ['sat', 'Saturday'], ['sun', 'Sunday']];
+const allVals = { wake: '08:00', sleep: '22:00' };
+function saveSchedule(patch) {
+  api('PUT', '/api/schedule', patch).then((r) => { S.schedule = r.schedule; S.clock = r.clock; renderSchedule(); toast('Schedule saved'); })
+    .catch((e) => { toast(e.message); loadSchedule(); });
+}
+function timeCell(val, kind, label, onSave, fallback) {
+  const inp = h('input', { type: 'time', value: val || '', disabled: !val, 'aria-label': label });
+  const cb = h('input', { type: 'checkbox', checked: !val, 'aria-label': 'No ' + label.toLowerCase() });
+  cb.addEventListener('change', () => onSave(cb.checked ? null : (inp.value || fallback)));
+  inp.addEventListener('change', () => onSave(inp.value || null));
+  return h('td', {}, h('label', { class: 'none' }, cb, 'None'), inp);
+}
+function renderSchedule() {
+  const sc = S.schedule, clock = S.clock; if (!sc) return;
+  fill($('schedule'), 
+    h('h2', {}, 'Sleep and wake schedule'),
+    h('p', { class: 'mute small', style: 'margin-top:0' }, 'The screen sleeps and wakes at these times. Tick None to skip a day. Sleep or wake by hand any time; the next scheduled time takes over again.'),
+    clock ? h('p', { class: 'small' }, 'Pi clock: ', h('b', {}, clock.now), ', ', clock.timezone, '. ',
+      clock.synced ? null : h('span', { class: 'warn' }, 'The clock isn’t synced yet, so the schedule is paused.')) : null,
+    h('table', { class: 'sched' },
+      h('thead', {}, h('tr', {}, h('th', {}, 'Day'), h('th', {}, 'Wake'), h('th', {}, 'Sleep'))),
+      h('tbody', {},
+        h('tr', {}, h('th', {}, 'All days'),
+          timeCell(allVals.wake, 'wake', 'Wake time, all days', (v) => { allVals.wake = v; renderSchedule(); }, '08:00'),
+          timeCell(allVals.sleep, 'sleep', 'Sleep time, all days', (v) => { allVals.sleep = v; renderSchedule(); }, '22:00')),
+        h('tr', {}, h('td', { colspan: 3 }, h('div', { class: 'row' },
+          h('button', { onclick: () => saveSchedule({ all: { wake: allVals.wake, sleep: allVals.sleep } }) }, 'Apply to all days'),
+          h('button', { onclick: () => saveSchedule({ all: { wake: null, sleep: null } }) }, 'Clear every day')))),
+        DAYS.map(([k, name]) => h('tr', {}, h('th', {}, name),
+          timeCell(sc[k].wake, 'wake', 'Wake time, ' + name, (v) => saveSchedule({ days: { [k]: { wake: v } } }), '08:00'),
+          timeCell(sc[k].sleep, 'sleep', 'Sleep time, ' + name, (v) => saveSchedule({ days: { [k]: { sleep: v } } }), '22:00'))))));
+}
+async function loadSchedule() { const r = await api('GET', '/api/schedule'); S.schedule = r.schedule; S.clock = r.clock; renderSchedule(); }
+
+let fieldReaders = {};
+function storageEditor(it) {
+  const rowsEl = h('tbody', {}); const rowRefs = [];
+  const addRow = (d) => {
+    const r = { name: h('input', { type: 'text', value: d.name || '', 'aria-label': 'Drive name' }),
+                path: h('input', { type: 'text', value: d.path || '', 'aria-label': 'Folder' }),
+                mount: h('input', { type: 'text', value: d.mount_point || '', 'aria-label': 'Mount point (optional)' }),
+                free: h('input', { type: 'number', min: 0, step: 'any', value: d.min_free_gb == null ? 0 : d.min_free_gb, 'aria-label': 'Keep free (GB)' }) };
+    const tr = h('tr', {}, h('td', {}, r.name), h('td', {}, r.path), h('td', {}, r.mount), h('td', {}, r.free),
+      h('td', {}, h('button', { class: 'danger', disabled: it.locked, 'aria-label': 'Remove drive', onclick: () => { rowsEl.removeChild(tr); rowRefs.splice(rowRefs.indexOf(r), 1); } }, '✕')));
+    rowRefs.push(r); rowsEl.append(tr);
+  };
+  (it.value || []).forEach(addRow);
+  fieldReaders[it.key] = () => rowRefs.map((r) => ({ name: r.name.value, path: r.path.value, mount_point: r.mount.value, min_free_gb: r.free.value === '' ? NaN : Number(r.free.value) }));
+  return h('div', {}, h('table', { class: 'drives' },
+    h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Folder'), h('th', {}, 'Mount point'), h('th', {}, 'Keep free (GB)'), h('th', {}))), rowsEl),
+    h('button', { disabled: it.locked, onclick: () => addRow({ name: '', path: '', mount_point: '', min_free_gb: 0 }) }, 'Add drive'));
+}
+function fieldFor(it) {
+  if (it.type === 'storage') return storageEditor(it);
+  let input;
+  if (it.type === 'bool') { input = h('input', { type: 'checkbox', checked: !!it.value }); fieldReaders[it.key] = () => input.checked; }
+  else if (it.type === 'select') { input = h('select', {}, it.choices.map((c) => h('option', { value: c, selected: c === it.value }, c))); fieldReaders[it.key] = () => input.value; }
+  else if (it.type === 'lines') { input = h('textarea', { rows: Math.max(3, (it.value || []).length + 1) }, (it.value || []).join('\n')); fieldReaders[it.key] = () => input.value.split('\n'); }
+  else if (it.type === 'int' || it.type === 'float') { input = h('input', { type: 'number', step: it.type === 'int' ? 1 : 'any', min: it.min, max: it.max, value: it.value }); fieldReaders[it.key] = () => (input.value === '' ? NaN : Number(input.value)); }
+  else { input = h('input', { type: 'text', value: it.value == null ? '' : it.value }); fieldReaders[it.key] = () => input.value; }
+  input.disabled = !!it.locked;
+  return input;
+}
+const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function normalized(it, v) { return it.type === 'lines' ? v.map((x) => x.trim()).filter(Boolean) : (it.type === 'text' ? (v === '' ? null : v.trim()) : v); }
+async function saveGroup(items) {
+  const changes = {};
+  for (const it of items) {
+    if (it.locked) continue;
+    const v = normalized(it, fieldReaders[it.key]());
+    if (it.type === 'storage') { if (!sameValue(v.map((r) => ({ ...r, mount_point: r.mount_point || undefined })), (it.value || []).map((r) => ({ ...r })))) changes[it.key] = fieldReaders[it.key](); }
+    else if (!sameValue(v, it.value == null ? (it.type === 'text' ? null : it.value) : it.value)) changes[it.key] = fieldReaders[it.key]();
+  }
+  if (!Object.keys(changes).length) { toast('Nothing changed'); return; }
+  try { S.settings = await api('PUT', '/api/settings', { changes }); toast('Saved'); renderSettings(); } catch (e) { toast(e.message); }
+}
+function renderSettings() {
+  const st = S.settings; if (!st) return;
+  fieldReaders = {};
+  $('restartBanner').hidden = !st.restart_pending.length;
+  const groups = [...new Set(st.settings.map((s) => s.group))];
+  const box = $('settingsBox'); fill(box, 
+    h('h2', {}, 'Settings'),
+    h('p', { class: 'mute small', style: 'margin-top:0' }, 'Changes are saved on the Pi and apply straight away, unless marked “needs restart”.'),
+    ...groups.map((g) => {
+      const items = st.settings.filter((s) => s.group === g);
+      return h('section', { class: 'rule' }, h('h2', {}, g),
+        ...items.map((it) => h('div', { class: 'setrow' },
+          h('label', { class: 'lbl' }, it.label, it.restart ? h('span', { class: 'mute small' }, '  (needs restart)') : null),
+          fieldFor(it),
+          it.help ? h('div', { class: 'mute small help' }, it.help) : null,
+          it.overridden ? h('div', { class: 'small help' }, h('button', { onclick: () => api('DELETE', '/api/settings/' + it.key).then((r) => { S.settings = r; renderSettings(); toast('Reset to the config file value'); }).catch((e) => toast(e.message)) }, 'Reset to config file value')) : null)),
+        h('div', { class: 'row', style: 'margin-top:.6rem' }, h('button', { class: 'primary', onclick: () => saveGroup(items) }, 'Save ' + g.toLowerCase())));
+    }));
+  renderPassword();
+}
+function renderPassword() {
+  const cur = h('input', { type: 'password', autocomplete: 'current-password' });
+  const n1 = h('input', { type: 'password', autocomplete: 'new-password' });
+  const n2 = h('input', { type: 'password', autocomplete: 'new-password' });
+  const field = (label, input) => h('label', { class: 'pwf' }, h('span', { class: 'small' }, label), input);
+  fill($('pwBox'), h('h2', {}, 'Change password'),
+    h('p', { class: 'mute small', style: 'margin-top:0' }, 'Changing it signs every other device out.'),
+    field('Current password', cur), field('New password', n1), field('New password again (to catch typos)', n2),
+    h('button', { onclick: async () => {
+      if (n1.value !== n2.value) { toast('The new passwords don’t match.'); return; }
+      try { await api('POST', '/api/password', { current: cur.value, new: n1.value }); cur.value = n1.value = n2.value = ''; toast('Password changed'); } catch (e) { toast(e.message); }
+    } }, 'Change password'));
+}
+async function loadSettings() { try { S.settings = await api('GET', '/api/settings'); renderSettings(); await loadSchedule(); } catch (e) { toast(e.message); } }
+async function restartTube() {
+  if (!confirm('Restart tube now? The screen goes blank for a few seconds.')) return;
+  try { await api('POST', '/api/restart'); } catch (e) { toast(e.message); return; }
+  toast('Restarting…');
+  const t = setInterval(() => fetch('/api/state', { headers: { 'X-Requested-With': 'tube' } }).then((r) => { if (r.ok || r.status === 401) { clearInterval(t); location.reload(); } }).catch(() => {}), 1500);
+}
+$('restartNow').addEventListener('click', restartTube);
+$('restartBtn').addEventListener('click', restartTube);
+
+/* ================= loop ================= */
+async function refresh() {
+  if (document.hidden) return;
+  try {
+    const st = await api('GET', '/api/state');
+    S.status = st.status; S.clips = st.clips;
+    renderHeader();
+    if (tab === 'prepare') {
+      if (changed('clips', [st.clips, st.status.current_id, st.status.loading_id, st.status.error])) renderClips();
+      if (tickN % 5 === 0) { S.storage = await api('GET', '/api/storage'); if (changed('sto', S.storage)) renderStorage(); }
+      renderUploads();
+    } else if (tab === 'playback') {
+      await ensureCatalog(); renderPlaybackTab();
+    }
+  } catch (e) { /* offline or signed out: the next tick retries */ }
+  tickN++;
+}
+let timer;
+function schedulePoll() { clearTimeout(timer); timer = setTimeout(async () => { await refresh(); schedulePoll(); }, tab === 'settings' ? 10000 : 2000); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+$('addr').textContent = location.host;
+showTab((location.hash || '#prepare').slice(1));
+schedulePoll();
+</script>
+</body>
+</html>
