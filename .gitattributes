@@ -1,0 +1,3 @@
+# Everything here runs on the Pi: keep Unix line endings in the working copy too.
+* text=auto eol=lf
+*.ps1 text eol=crlf
