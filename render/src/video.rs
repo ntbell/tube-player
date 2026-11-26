@@ -1,5 +1,5 @@
-//! Draws decoded frames: each decoder buffer is imported once as an EGLImage (zero copy) and
-//! sampled through an external texture by a single fullscreen quad.
+//! Decoded frames as GPU textures: each decoder buffer is imported once as an EGLImage (zero copy)
+//! and exposed as an external texture that the effect shaders sample.
 
 use std::ffi::c_void;
 use std::ptr;
@@ -32,7 +32,8 @@ const EGL_NONE: i32 = 0x3038;
 type CreateImage = unsafe extern "C" fn(*mut c_void, *mut c_void, u32, *mut c_void, *const i32) -> *mut c_void;
 type TargetTexture = unsafe extern "C" fn(u32, *mut c_void);
 
-const VS: &str = "
+/// Shared vertex shader: a fullscreen quad with v_uv = (0,0) at the top-left of the video.
+pub const VS: &str = "
 attribute vec2 a_pos;
 varying vec2 v_uv;
 void main() {
@@ -40,27 +41,19 @@ void main() {
     gl_Position = vec4(a_pos, 0.0, 1.0);
 }";
 
-const FS_PLAIN: &str = "
-#extension GL_OES_EGL_image_external : require
-precision mediump float;
-uniform samplerExternalOES u_tex;
-varying vec2 v_uv;
-void main() { gl_FragColor = texture2D(u_tex, v_uv); }";
-
 static QUAD: [f32; 8] = [-1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0];
 
-pub struct VideoRenderer {
+pub struct VideoTextures {
     gl: Gl,
     target_texture: TargetTexture,
     images: Vec<*mut c_void>,
     textures: Vec<u32>,
-    program: u32,
     /// Re-attach the image to its texture before every draw (needed if the driver caches a converted copy).
     pub retarget_each_frame: bool,
 }
 
-impl VideoRenderer {
-    pub fn new(d: &Display, layout: &CaptureLayout, width: u32, height: u32) -> Result<VideoRenderer, String> {
+impl VideoTextures {
+    pub fn new(d: &Display, layout: &CaptureLayout, width: u32, height: u32) -> Result<VideoTextures, String> {
         let gl = Gl::load()?;
         let create: CreateImage = unsafe { std::mem::transmute(d.proc_address("eglCreateImageKHR")?) };
         let target_texture: TargetTexture =
@@ -90,27 +83,23 @@ impl VideoRenderer {
             images.push(img);
             textures.push(tex);
         }
-        let program = gl.program(VS, FS_PLAIN)?;
         unsafe {
-            (gl.glViewport)(0, 0, d.width as i32, d.height as i32);
-            (gl.glUseProgram)(program);
-            (gl.glUniform1i)(gl.uniform(program, "u_tex"), 0);
-            (gl.glActiveTexture)(gl::TEXTURE0);
             (gl.glVertexAttribPointer)(0, 2, gl::FLOAT, 0, 0, QUAD.as_ptr() as *const c_void);
             (gl.glEnableVertexAttribArray)(0);
         }
-        Ok(VideoRenderer { gl, target_texture, images, textures, program, retarget_each_frame: false })
+        Ok(VideoTextures { gl, target_texture, images, textures, retarget_each_frame: false })
     }
 
-    pub fn draw(&self, index: u32) {
+    /// The external texture holding decoder buffer `index`.
+    pub fn texture(&self, index: u32) -> u32 {
         let i = index as usize;
-        unsafe {
-            (self.gl.glBindTexture)(gl::TEXTURE_EXTERNAL_OES, self.textures[i]);
-            if self.retarget_each_frame {
+        if self.retarget_each_frame {
+            unsafe {
+                (self.gl.glBindTexture)(gl::TEXTURE_EXTERNAL_OES, self.textures[i]);
                 (self.target_texture)(gl::TEXTURE_EXTERNAL_OES, self.images[i]);
             }
-            (self.gl.glDrawArrays)(gl::TRIANGLE_STRIP, 0, 4);
         }
+        self.textures[i]
     }
 
     pub fn clear_black(&self) {
@@ -118,11 +107,6 @@ impl VideoRenderer {
             (self.gl.glClearColor)(0.0, 0.0, 0.0, 1.0);
             (self.gl.glClear)(gl::COLOR_BUFFER_BIT);
         }
-    }
-
-    #[allow(dead_code)]
-    pub fn program(&self) -> u32 {
-        self.program
     }
 }
 
@@ -145,7 +129,6 @@ fn image_attrs(l: &CaptureLayout, fd: i32, w: u32, h: u32) -> Vec<i32> {
                 EGL_DMA_BUF_PLANE2_FD_EXT, fd, EGL_DMA_BUF_PLANE2_OFFSET_EXT, y_size + c_size, EGL_DMA_BUF_PLANE2_PITCH_EXT, pitch / 2,
             ]);
         }
-        FMT_RGBA => {}
         _ => {}
     }
     if l.fourcc != FMT_RGBA {

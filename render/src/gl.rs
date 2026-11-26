@@ -19,6 +19,13 @@ pub const CLAMP_TO_EDGE: i32 = 0x812F;
 pub const FLOAT: u32 = 0x1406;
 pub const TRIANGLE_STRIP: u32 = 0x0005;
 pub const TEXTURE0: u32 = 0x84C0;
+pub const TEXTURE1: u32 = 0x84C1;
+pub const TEXTURE_2D: u32 = 0x0DE1;
+pub const FRAMEBUFFER: u32 = 0x8D40;
+pub const COLOR_ATTACHMENT0: u32 = 0x8CE0;
+pub const FRAMEBUFFER_COMPLETE: u32 = 0x8CD5;
+pub const RGBA: u32 = 0x1908;
+pub const UNSIGNED_BYTE: u32 = 0x1401;
 
 dl_table!(Gl, "libGLESv2.so.2", {
     fn glClearColor(f32, f32, f32, f32);
@@ -50,6 +57,11 @@ dl_table!(Gl, "libGLESv2.so.2", {
     fn glVertexAttribPointer(u32, i32, u32, u8, i32, *const c_void);
     fn glEnableVertexAttribArray(u32);
     fn glDrawArrays(u32, i32, i32);
+    fn glTexImage2D(u32, i32, i32, i32, i32, i32, u32, u32, *const c_void);
+    fn glGenFramebuffers(i32, *mut u32);
+    fn glBindFramebuffer(u32, u32);
+    fn glFramebufferTexture2D(u32, u32, u32, u32, i32);
+    fn glCheckFramebufferStatus(u32) -> u32;
 });
 
 impl Gl {

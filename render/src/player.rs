@@ -1,14 +1,17 @@
-//! Playback loop: feeds the decoder, paces decoded frames to their timestamps, presents them on
-//! vblank, and loops the clip seamlessly by restarting the bitstream without flushing the decoder.
+//! Playback loop: feeds the decoder, paces decoded frames to their timestamps, draws them through
+//! the current effect, presents them on vblank, and loops the clip seamlessly by restarting the
+//! bitstream without flushing the decoder.
 
 use std::collections::VecDeque;
 use std::ffi::{c_int, c_ulong};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
+use crate::effects::Effects;
 use crate::egl::Display;
 use crate::mp4::Reader;
 use crate::v4l2::{Decoder, Frame};
-use crate::video::VideoRenderer;
+use crate::video::VideoTextures;
 
 #[repr(C)]
 struct PollFd {
@@ -22,6 +25,14 @@ const POLLOUT: i16 = 4;
 extern "C" {
     fn poll(fds: *mut PollFd, nfds: c_ulong, timeout: c_int) -> c_int;
 }
+
+/// Effects in dial order first, then the panel-only ones, then the new ones.
+pub const ORDER: &[&str] = &[
+    "none", "bw", "sepia", "vintage", "scanlines", "grain", "colorshift", "vivid", "invert", "posterize",
+    "pixelate", "mirror", "flip", "rotate180", "bright", "contrast", "vignette",
+    "kaleidoscope", "ripple", "fisheye", "swirl", "thermal", "nightvision", "gameboy", "duotone",
+    "vhs", "glitch", "chromatic", "crt", "trails", "neon", "halftone", "psychedelic",
+];
 
 #[derive(Default)]
 pub struct Stats {
@@ -37,6 +48,20 @@ pub struct Options {
     pub retarget_each_frame: bool,
     pub seconds: f32,
     pub report_every: f32,
+    pub shaders: String,
+    pub effect: String,
+    /// Benchmark: show every effect for this many seconds and time each one.
+    pub bench_each: Option<f32>,
+}
+
+#[derive(Default, Clone)]
+struct BenchRow {
+    frames: u32,
+    gpu_sum_ms: f32,
+    gpu_max_ms: f32,
+    dropped: u32,
+    cpu_ticks: u64,
+    secs: f32,
 }
 
 pub fn play(d: &mut Display, path: &str, opt: &Options) -> Result<Stats, String> {
@@ -59,14 +84,25 @@ pub fn play(d: &mut Display, path: &str, opt: &Options) -> Result<Stats, String>
     );
 
     let mut dec = Decoder::open("/dev/video10", w, h, opt.cap_fourcc)?;
-    println!(
-        "decoder: {} buffers, {} bytes/line, coded height {}",
-        dec.layout.dmabufs.len(),
-        dec.layout.bytesperline,
-        dec.layout.coded_height
-    );
-    let mut vr = VideoRenderer::new(d, &dec.layout, w, h)?;
-    vr.retarget_each_frame = opt.retarget_each_frame;
+    let mut vt = VideoTextures::new(d, &dec.layout, w, h)?;
+    vt.retarget_each_frame = opt.retarget_each_frame;
+    let t_fx = Instant::now();
+    let mut fx = Effects::load(Path::new(&opt.shaders), d.width, d.height, ORDER)?;
+    println!("compiled {} effects in {} ms", fx.list.len(), t_fx.elapsed().as_millis());
+    let t_warm = Instant::now();
+    fx.warm_up(vt.texture(0));
+    println!("warmed up all effects in {} ms", t_warm.elapsed().as_millis());
+    let mut effect = fx.index(&opt.effect).ok_or_else(|| format!("no effect called {:?}", opt.effect))?;
+    let bench = opt.bench_each;
+    if bench.is_some() {
+        effect = 0;
+    }
+    let mut rows = vec![BenchRow::default(); fx.list.len()];
+    let mut effect_since = Instant::now();
+    let mut effect_cpu0 = crate::cpu_ticks();
+    if bench.is_some() {
+        println!("-> {}", fx.list[effect].id);
+    }
 
     let mut st = Stats::default();
     let mut next = 0usize; // next sample to feed
@@ -79,7 +115,24 @@ pub fn play(d: &mut Display, path: &str, opt: &Options) -> Result<Stats, String>
     let mut report_at = opt.report_every;
     let mut cpu_mark = (crate::cpu_ticks(), Instant::now(), 0u64, 0u64);
 
-    while start.elapsed().as_secs_f32() < opt.seconds {
+    loop {
+        if let Some(each) = bench {
+            if effect_since.elapsed().as_secs_f32() >= each {
+                let r = &mut rows[effect];
+                r.cpu_ticks = crate::cpu_ticks() - effect_cpu0;
+                r.secs = effect_since.elapsed().as_secs_f32();
+                effect += 1;
+                if effect == fx.list.len() {
+                    break;
+                }
+                println!("-> {}", fx.list[effect].id);
+                effect_since = Instant::now();
+                effect_cpu0 = crate::cpu_ticks();
+            }
+        } else if start.elapsed().as_secs_f32() >= opt.seconds {
+            break;
+        }
+
         // 1. Keep the decoder's input full.
         while let Some(i) = dec.free_input()? {
             let first = next == 0;
@@ -107,6 +160,7 @@ pub fn play(d: &mut Display, path: &str, opt: &Options) -> Result<Stats, String>
             if now > due + Duration::from_micros(frame_us as u64) {
                 // More than a frame late: skip it so playback catches up.
                 st.dropped += 1;
+                rows[effect].dropped += 1;
                 st.late_max_ms = st.late_max_ms.max((now - due).as_secs_f32() * 1000.0);
                 dec.queue_frame(f.index)?;
                 continue;
@@ -114,7 +168,19 @@ pub fn play(d: &mut Display, path: &str, opt: &Options) -> Result<Stats, String>
             if due > now + Duration::from_millis(3) {
                 std::thread::sleep(due - now - Duration::from_millis(3));
             }
-            vr.draw(f.index);
+            let tex = vt.texture(f.index);
+            if bench.is_some() {
+                let t = Instant::now();
+                fx.draw(effect, tex);
+                fx.finish();
+                let ms = t.elapsed().as_secs_f32() * 1000.0;
+                let r = &mut rows[effect];
+                r.frames += 1;
+                r.gpu_sum_ms += ms;
+                r.gpu_max_ms = r.gpu_max_ms.max(ms);
+            } else {
+                fx.draw(effect, tex);
+            }
             d.present()?;
             if st.shown == 0 {
                 // The first present includes the mode-set (~150 ms); start the clock once it's on screen.
@@ -134,7 +200,7 @@ pub fn play(d: &mut Display, path: &str, opt: &Options) -> Result<Stats, String>
         }
 
         let el = start.elapsed().as_secs_f32();
-        if el >= report_at {
+        if bench.is_none() && el >= report_at {
             let (t0, i0, s0, d0) = cpu_mark;
             let secs = i0.elapsed().as_secs_f32();
             let cpu = (crate::cpu_ticks() - t0) as f32 / 100.0 / secs * 100.0;
@@ -148,7 +214,24 @@ pub fn play(d: &mut Display, path: &str, opt: &Options) -> Result<Stats, String>
             report_at += opt.report_every;
         }
     }
-    vr.clear_black();
+
+    if bench.is_some() {
+        println!("\n{:<14} {:>7} {:>7} {:>6} {:>8} {:>6}", "effect", "gpu avg", "gpu max", "fps", "dropped", "CPU");
+        for (i, r) in rows.iter().enumerate() {
+            let avg = if r.frames > 0 { r.gpu_sum_ms / r.frames as f32 } else { 0.0 };
+            let secs = r.secs.max(0.001);
+            println!(
+                "{:<14} {:>5.1}ms {:>5.1}ms {:>6.1} {:>8} {:>5.1}%",
+                fx.list[i].id,
+                avg,
+                r.gpu_max_ms,
+                r.frames as f32 / secs,
+                r.dropped,
+                r.cpu_ticks as f32 / 100.0 / secs * 100.0
+            );
+        }
+    }
+    vt.clear_black();
     d.present()?;
     Ok(st)
 }

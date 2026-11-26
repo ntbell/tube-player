@@ -1,5 +1,6 @@
 #[macro_use]
 mod dl;
+mod effects;
 mod egl;
 mod gl;
 mod kms;
@@ -13,7 +14,8 @@ use std::time::Instant;
 use kms::ModeWant;
 
 const USAGE: &str = "usage: tube-render [--card /dev/dri/card0] [--mode WxH[@HZ]] \
-(--list-modes | --test-colors SECONDS | --play FILE [--seconds N] [--format nv12|yu12|rgba] [--retarget])";
+(--list-modes | --test-colors SECONDS | --play FILE [--seconds N] [--format nv12|yu12|rgba] [--retarget] \
+[--shaders DIR] [--effect ID] [--bench SECONDS_EACH])";
 
 fn main() {
     if let Err(e) = run() {
@@ -28,7 +30,15 @@ fn run() -> Result<(), String> {
     let mut test_secs = None;
     let mut list = false;
     let mut play = None;
-    let mut opt = player::Options { cap_fourcc: v4l2::FMT_NV12, retarget_each_frame: false, seconds: 30.0, report_every: 5.0 };
+    let mut opt = player::Options {
+        cap_fourcc: v4l2::FMT_NV12,
+        retarget_each_frame: false,
+        seconds: 30.0,
+        report_every: 5.0,
+        shaders: "/opt/tube/render/shaders".into(),
+        effect: "none".into(),
+        bench_each: None,
+    };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut val = || args.next().ok_or_else(|| USAGE.to_string());
@@ -51,6 +61,9 @@ fn run() -> Result<(), String> {
                 }
             }
             "--retarget" => opt.retarget_each_frame = true,
+            "--shaders" => opt.shaders = val()?,
+            "--effect" => opt.effect = val()?,
+            "--bench" => opt.bench_each = Some(val()?.parse().map_err(|_| USAGE.to_string())?),
             _ => return Err(USAGE.into()),
         }
     }
