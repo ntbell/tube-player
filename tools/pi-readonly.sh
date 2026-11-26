@@ -6,8 +6,9 @@
 #     already holds the clips and YouTube cache: /mnt/usb/tube/state, mounted at /var/lib/tube.
 #     tube won't start without the USB drive.
 #   - tube-persist copies a deploy (/opt/tube, /etc/tube) onto the SD card itself; deploy.ps1 runs it.
-# Takes effect after a reboot. Undo:  sudo raspi-config nonint do_overlayfs 1 && sudo reboot, then
-# (now writable) remove the /var/lib/tube line from /etc/fstab and copy /mnt/usb/tube/state back.
+# Takes effect after a reboot. Undo:  sudo mount -o remount,rw /boot/firmware, delete
+# "overlayroot=tmpfs:recurse=0 " from /boot/firmware/cmdline.txt, reboot; then (now writable) remove the
+# /var/lib/tube line from /etc/fstab, copy /mnt/usb/tube/state back, and drop ",ro" for /boot/firmware.
 set -euo pipefail
 
 if grep -q "overlayroot=tmpfs" /proc/cmdline; then
@@ -65,5 +66,10 @@ fi
 # 3. Read-only SD card: root through the overlay, the boot partition plain read-only.
 raspi-config nonint enable_bootro
 raspi-config nonint do_overlayfs 0
+# Overlay only the SD card: by default overlayroot also puts a RAM layer over every other fstab
+# mount, so the USB drive would never really mount (tube would start with empty data).
+mount -o remount,rw /boot/firmware 2>/dev/null || true
+sed -i 's/overlayroot=tmpfs /overlayroot=tmpfs:recurse=0 /' /boot/firmware/cmdline.txt
+grep -q "overlayroot=tmpfs:recurse=0" /boot/firmware/cmdline.txt
 systemctl daemon-reload
 echo "Done. Reboot to start read-only:  sudo reboot"
