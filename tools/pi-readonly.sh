@@ -5,7 +5,7 @@
 #   - tube's own data (settings, schedule, clip list, thumbnails) moves to the USB drive, which
 #     already holds the clips and YouTube cache: /mnt/usb/tube/state, mounted at /var/lib/tube.
 #     tube won't start without the USB drive.
-#   - tube-persist copies a deploy (/opt/tube, /etc/tube) onto the SD card itself, then reboots;
+#   - tube-persist copies a deploy (/opt/tube) onto the SD card itself, then reboots;
 #     deploy.ps1 runs it (sudoers lets <your-user> run it without a password).
 # Takes effect after a reboot. Undo:  sudo mount -o remount,rw /boot/firmware, delete
 # "overlayroot=tmpfs:recurse=0 " from /boot/firmware/cmdline.txt, reboot; then (now writable) remove the
@@ -41,8 +41,7 @@ EOF
 # 2. Copying deploys onto the read-only SD card.
 cat > /usr/local/sbin/tube-persist <<'EOF'
 #!/bin/sh
-# Copies /opt/tube and /etc/tube from the running system onto the read-only SD card, so a deploy
-# survives a reboot. Does nothing when the overlay is off.
+# Copies the app (/opt/tube) from the running system onto the read-only SD card, so a deploy\n# survives a reboot. Does nothing when the overlay is off.
 set -e
 LOWER=/media/root-ro
 grep -q "overlayroot=tmpfs" /proc/cmdline && mountpoint -q "$LOWER" || { echo "tube-persist: overlay off, nothing to do"; exit 0; }
@@ -57,7 +56,12 @@ readonly_again() {
 }
 mount -o remount,rw "$LOWER"
 trap 'readonly_again || true' EXIT
-for d in /opt/tube /etc/tube; do
+# Only the app: after a swap the running system sees the replaced folder as empty until a reboot,
+# so copying anything else (like /etc/tube) a second time could wipe it on the card.
+for f in /opt/tube/bin/tube-render /opt/tube/tube/__main__.py /opt/tube/render/shaders/crt.frag; do
+    [ -s "$f" ] || { echo "tube-persist: $f is missing; not saving (reboot the Pi and deploy again)"; exit 1; }
+done
+for d in /opt/tube; do
     rm -rf "$LOWER$d.new"
     cp -a "$d" "$LOWER$d.new"
     rm -rf "$LOWER$d.old"
@@ -66,7 +70,7 @@ for d in /opt/tube /etc/tube; do
     rm -rf "$LOWER$d.old"
 done
 trap - EXIT
-echo "tube-persist: saved /opt/tube and /etc/tube to the SD card"
+echo "tube-persist: saved /opt/tube to the SD card"
 if [ "${1:-}" = "--reboot" ]; then
     # The overlay pins every replaced file it had read, so the card can't go read-only again
     # until a reboot; rebooting also starts the new version cleanly.
