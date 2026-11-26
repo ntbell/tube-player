@@ -59,6 +59,9 @@ impl Client {
 }
 
 struct State {
+    /// A loadfile is answered at once (like mpv) and the clip opened right after the replies go out,
+    /// so a slow open (first-time effect warm-up, a busy Pi) never times out the caller.
+    load: Option<String>,
     effect: usize,
     shaders_value: Value,
     loops: Option<u64>,
@@ -76,6 +79,7 @@ pub fn run(d: &mut Display, o: &DaemonOptions) -> Result<(), String> {
     eprintln!("tube-render: {} effects ready, screen {}, listening on {}", fx.list.len(), d.kms.mode.label(), o.socket);
 
     let mut st = State {
+        load: None,
         effect: fx.index("none").unwrap_or(0),
         shaders_value: json!([]),
         loops: None,
@@ -131,6 +135,31 @@ pub fn run(d: &mut Display, o: &DaemonOptions) -> Result<(), String> {
                     Err(e) => json!({"request_id": rid, "error": e}),
                 };
                 c.send(&reply);
+            }
+        }
+
+        // A clip requested above (already answered).
+        if let Some(path) = st.load.take() {
+            let t = std::time::Instant::now();
+            match Playback::open(d, &path, o.cap_fourcc, st.loops) {
+                Ok(pb) => {
+                    let opened = t.elapsed();
+                    if !st.warmed {
+                        fx.warm_up(pb.first_texture());
+                        st.warmed = true;
+                    }
+                    eprintln!(
+                        "tube-render: playing {path} (opened in {} ms, ready in {} ms)",
+                        opened.as_millis(),
+                        t.elapsed().as_millis()
+                    );
+                    st.playback = Some(pb);
+                }
+                Err(e) => {
+                    eprintln!("tube-render: can't play {path}: {e}");
+                    black(d, &mut fx)?;
+                    events.push(json!({"event": "end-file", "reason": "error", "file_error": e}));
+                }
             }
         }
 
@@ -210,23 +239,11 @@ fn handle(
             if let Some(old) = st.playback.take() {
                 st.dropped_before += old.dropped;
             }
-            match Playback::open(d, path, o.cap_fourcc, st.loops) {
-                Ok(pb) => {
-                    if !st.warmed {
-                        fx.warm_up(pb.first_texture());
-                        st.warmed = true;
-                    }
-                    st.playback = Some(pb);
-                }
-                Err(e) => {
-                    eprintln!("tube-render: can't play {path}: {e}");
-                    black(d, fx)?;
-                    events.push(json!({"event": "end-file", "reason": "error", "file_error": e}));
-                }
-            }
+            st.load = Some(path.to_string());
             Ok(Value::Null)
         }
         "stop" => {
+            st.load = None;
             if let Some(old) = st.playback.take() {
                 st.dropped_before += old.dropped;
             }

@@ -37,10 +37,11 @@ rm -rf /opt/tube/render/shaders.new && cp -r shaders /opt/tube/render/shaders.ne
 rm -rf /opt/tube/render/shaders && mv /opt/tube/render/shaders.new /opt/tube/render/shaders
 rm -rf /opt/tube/tube.new && mkdir /opt/tube/tube.new && tar -xzf app.tgz -C /opt/tube/tube.new --strip-components=1
 rm -rf /opt/tube/tube.prev && mv /opt/tube/tube /opt/tube/tube.prev && mv /opt/tube/tube.new /opt/tube/tube
-chmod -R g+w /opt/tube/tube /opt/tube/render /opt/tube/bin
+find /opt/tube/tube /opt/tube/render /opt/tube/bin -user "$(id -un)" -exec chmod g+rwX,o+rX {} +
 sudo -n systemctl restart tube
 sleep 4
 echo "tube service: $(systemctl is-active tube)"
 journalctl -u tube -n 6 --no-pager -o cat
 '@
-$remote.Replace("`r`n", "`n") | ssh pi "bash -s"
+# PowerShell adds a CRLF when piping to a native program, so strip CRs on the Pi side.
+$remote | ssh pi "tr -d '\r' | bash -s"

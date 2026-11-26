@@ -20,7 +20,7 @@ class PlayerTimeout(PlayerError):
 
 
 def ipc_command(sock_path: str, command: list, timeout: float = 4.0, connect_wait: float = 0.0, rid: int = 1):
-    """Send one command to mpv's IPC socket and return its reply data."""
+    """Send one command to the player's (mpv-compatible) IPC socket and return its reply data."""
     deadline = time.time() + connect_wait
     while True:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -30,7 +30,7 @@ def ipc_command(sock_path: str, command: list, timeout: float = 4.0, connect_wai
         except OSError as e:
             s.close()
             if time.time() >= deadline:
-                raise PlayerError(f"mpv isn't answering on {sock_path} ({e.strerror})")
+                raise PlayerError(f"the player isn't answering on {sock_path} ({e.strerror})")
             time.sleep(0.2)
     try:
         s.sendall(json.dumps({"command": command, "request_id": rid}).encode() + b"\n")
@@ -52,9 +52,9 @@ def ipc_command(sock_path: str, command: list, timeout: float = 4.0, connect_wai
                     continue
                 if msg.get("request_id") == rid:
                     if msg.get("error") != "success":
-                        raise PlayerError(f"mpv: {msg.get('error')}")
+                        raise PlayerError(f"player: {msg.get('error')}")
                     return msg.get("data")
-        raise PlayerTimeout(f"mpv didn't answer in time ({timeout:g} s)")
+        raise PlayerTimeout(f"the player didn't answer in time ({timeout:g} s)")
     finally:
         s.close()
 
