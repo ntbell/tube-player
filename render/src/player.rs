@@ -26,12 +26,14 @@ extern "C" {
     fn poll(fds: *mut PollFd, nfds: c_ulong, timeout: c_int) -> c_int;
 }
 
-/// Effects in dial order first, then the panel-only ones, then the new ones.
+/// Effects in the panel's order (tube/effects.py CATALOG): grouped, None first.
 pub const ORDER: &[&str] = &[
-    "none", "bw", "sepia", "vintage", "scanlines", "grain", "colorshift", "vivid", "invert", "posterize",
-    "pixelate", "mirror", "flip", "rotate180", "bright", "contrast", "vignette",
-    "kaleidoscope", "ripple", "fisheye", "swirl", "thermal", "nightvision", "gameboy", "duotone",
-    "vhs", "glitch", "chromatic", "crt", "trails", "neon", "halftone", "psychedelic",
+    "none", "crt", "scanlines", "vhs", "cctv", "signalloss", "grain", "vintage", "gameboy", "cga",
+    "teletext", "ascii", "ledmatrix", "lcd", "pixelate", "posterize", "glitch", "datamosh", "trails",
+    "motionheat", "chromatic", "thermal", "nightvision", "infrared", "neon", "oscilloscope", "hologram",
+    "halftone", "duotone", "bw", "sepia", "colorshift", "invert", "contrast", "vivid", "bright",
+    "vignette", "kaleidoscope", "psychedelic", "swirl", "ripple", "fisheye", "mirror", "flip",
+    "rotate180",
 ];
 
 #[derive(Default)]

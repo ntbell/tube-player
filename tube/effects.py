@@ -13,56 +13,68 @@ from .util import TubeError
 log = logging.getLogger("tube.effects")
 SHADER_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "shaders")
 
-# (id, name, cost, description). Effects run live as GPU shaders; "medium" ones do more per-pixel
-# work (noise, several steps of colour math) and are the first to check if playback stutters.
+# (id, name, cost, group, description), in the order the panel shows them and Sequential steps through.
+# Cost = GPU time per frame on a Pi Zero W at 800x600 (budget 33 ms at 30 fps):
+# "light" under 9 ms, "medium" 9-13 ms, "heavy" over 13 ms. Every effect holds 30 fps.
 CATALOG = [
-    ("none", "None", "light", "No effect."),
-    ("vintage", "Vintage", "medium", "Faded sepia with grain and darkened corners."),
-    ("bw", "Black & white", "light", "Drops all colour."),
-    ("sepia", "Sepia", "light", "Warm brown monochrome."),
-    ("colorshift", "Color shift", "light", "Hues slowly rotate around the colour wheel."),
-    ("invert", "Invert", "light", "Negative image."),
-    ("posterize", "Posterize", "light", "Reduces each colour channel to a few flat levels."),
-    ("pixelate", "Pixelate", "light", "Chunky 8-pixel blocks."),
-    ("scanlines", "CRT scanlines", "light", "Dark horizontal lines like an old tube TV."),
-    ("grain", "Film grain", "medium", "Animated noise."),
-    ("vignette", "Vignette", "light", "Darkened corners."),
-    ("mirror", "Mirror", "light", "Flipped left to right."),
-    ("flip", "Flip", "light", "Upside down."),
-    ("rotate180", "Rotate 180°", "light", "Upside down and mirrored."),
-    ("bright", "Bright", "light", "Lifts brightness."),
-    ("contrast", "High contrast", "light", "Punchier darks and lights."),
-    ("vivid", "Vivid", "light", "Boosts colour saturation."),
-    # Added with tube-render (GLES2 on the Pi's GPU). Costs measured on a Pi Zero W at 800x600:
-    # "light" < 9 ms of GPU per frame, "medium" 9-13 ms, "heavy" 13-17 ms (budget 33 ms at 30 fps).
-    ("kaleidoscope", "Kaleidoscope", "medium", "Eight mirrored wedges around the centre, slowly turning."),
-    ("ripple", "Ripple", "light", "Water-like rings spreading out from the centre."),
-    ("fisheye", "Fisheye", "light", "Lens bulge: the centre is magnified."),
-    ("swirl", "Swirl", "medium", "A whirlpool at the centre that winds and unwinds."),
-    ("thermal", "Thermal camera", "light", "Brightness shown as a heat-camera palette."),
-    ("nightvision", "Night vision", "light", "Green, grainy image intensifier with dark edges."),
-    ("gameboy", "Game Boy", "light", "Four shades of green with dithered chunky pixels."),
-    ("duotone", "Duotone", "light", "Violet shadows and orange highlights."),
-    ("vhs", "VHS tape", "heavy", "Wobble, smeared colour, a rolling tracking band and tape noise."),
-    ("glitch", "Glitch", "medium", "Bursts of sliced rows, split colours and inverted blocks."),
-    ("chromatic", "Chromatic aberration", "light", "Red and blue fringes towards the edges."),
-    ("crt", "Curved CRT", "light", "Bulging glass, scanlines and RGB phosphor stripes."),
-    ("trails", "Trails", "medium", "Moving things leave fading ghost copies."),
-    ("neon", "Neon edges", "heavy", "Glowing rainbow outlines on black."),
-    ("halftone", "Halftone", "light", "Newspaper-print dots sized by darkness."),
-    ("psychedelic", "Psychedelic", "medium", "Kaleidoscope with cycling rainbow colours and a breathing zoom."),
+    ("none", "None", "light", "Off", "No effect."),
+    ("crt", "Curved CRT", "light", "Retro TV", "Bulging glass, scanlines and RGB phosphor stripes."),
+    ("scanlines", "CRT scanlines", "light", "Retro TV", "Dark horizontal lines like an old tube TV."),
+    ("vhs", "VHS tape", "heavy", "Retro TV", "Wobble, smeared colour, a rolling tracking band and tape noise."),
+    ("cctv", "Security camera", "medium", "Retro TV", "Grainy black-and-white CCTV with a rolling bar and dark edges."),
+    ("signalloss", "Signal loss", "heavy", "Retro TV", "Bursts where the picture rolls, tears and breaks into static."),
+    ("grain", "Film grain", "light", "Retro TV", "Animated noise."),
+    ("vintage", "Vintage", "light", "Retro TV", "Faded sepia with grain and darkened corners."),
+    ("gameboy", "Game Boy", "light", "Retro computer", "Four shades of green with dithered chunky pixels."),
+    ("cga", "CGA colours", "medium", "Retro computer", "Old PC colours (black, cyan, magenta, white), dithered."),
+    ("teletext", "Teletext", "light", "Retro computer", "Chunky 8-colour block mosaic like TV text pages."),
+    ("ascii", "ASCII terminal", "light", "Retro computer", "The picture redrawn as green text characters."),
+    ("ledmatrix", "LED sign", "light", "Retro computer", "Glowing round LEDs on black, like a stadium sign."),
+    ("lcd", "Handheld LCD", "medium", "Retro computer", "Visible RGB subpixels with ghosting, like an old handheld."),
+    ("pixelate", "Pixelate", "light", "Retro computer", "Chunky 8-pixel blocks."),
+    ("posterize", "Posterize", "light", "Retro computer", "Reduces each colour channel to a few flat levels."),
+    ("glitch", "Glitch", "medium", "Glitch & motion", "Bursts of sliced rows, split colours and inverted blocks."),
+    ("datamosh", "Datamosh", "heavy", "Glitch & motion", "Blocks smear and drag like broken video compression."),
+    ("trails", "Trails", "medium", "Glitch & motion", "Moving things leave fading ghost copies."),
+    ("motionheat", "Motion heat", "medium", "Glitch & motion", "Only moving things glow hot; still parts fade to blue."),
+    ("chromatic", "Chromatic aberration", "light", "Glitch & motion", "Red and blue fringes towards the edges."),
+    ("thermal", "Thermal camera", "light", "Vision", "Brightness shown as a heat-camera palette."),
+    ("nightvision", "Night vision", "light", "Vision", "Green, grainy image intensifier with dark edges."),
+    ("infrared", "Infrared film", "light", "Vision", "False colour: greens turn pink-red, blues go dark."),
+    ("neon", "Neon edges", "heavy", "Vision", "Glowing rainbow outlines on black."),
+    ("oscilloscope", "Oscilloscope", "heavy", "Vision", "Green phosphor outlines that glow and linger."),
+    ("hologram", "Hologram", "medium", "Vision", "See-through cyan projection with scan bars and flicker."),
+    ("halftone", "Halftone", "light", "Colour & print", "Newspaper-print dots sized by darkness."),
+    ("duotone", "Duotone", "light", "Colour & print", "Violet shadows and orange highlights."),
+    ("bw", "Black & white", "light", "Colour & print", "Drops all colour."),
+    ("sepia", "Sepia", "light", "Colour & print", "Warm brown monochrome."),
+    ("colorshift", "Color shift", "light", "Colour & print", "Hues slowly rotate around the colour wheel."),
+    ("invert", "Invert", "light", "Colour & print", "Negative image."),
+    ("contrast", "High contrast", "light", "Colour & print", "Punchier darks and lights."),
+    ("vivid", "Vivid", "light", "Colour & print", "Boosts colour saturation."),
+    ("bright", "Bright", "light", "Colour & print", "Lifts brightness."),
+    ("vignette", "Vignette", "light", "Colour & print", "Darkened corners."),
+    ("kaleidoscope", "Kaleidoscope", "medium", "Warp", "Eight mirrored wedges around the centre, slowly turning."),
+    ("psychedelic", "Psychedelic", "medium", "Warp", "Kaleidoscope with cycling rainbow colours and a breathing zoom."),
+    ("swirl", "Swirl", "medium", "Warp", "A whirlpool at the centre that winds and unwinds."),
+    ("ripple", "Ripple", "light", "Warp", "Water-like rings spreading out from the centre."),
+    ("fisheye", "Fisheye", "light", "Warp", "Lens bulge: the centre is magnified."),
+    ("mirror", "Mirror", "light", "Flip", "Flipped left to right."),
+    ("flip", "Flip", "light", "Flip", "Upside down."),
+    ("rotate180", "Rotate 180°", "light", "Flip", "Upside down and mirrored."),
 ]
 IDS = [c[0] for c in CATALOG]
 
-# The 13 positions of the knob, from subtle to wild. "None" is position 1; rotate 180 isn't on the dial.
-KNOB_EFFECTS = ["none", "bw", "sepia", "vintage", "scanlines", "grain", "colorshift",
-                "vivid", "invert", "posterize", "pixelate", "mirror", "flip"]
-assert len(KNOB_EFFECTS) == 13 and all(e in IDS for e in KNOB_EFFECTS) and "rotate180" not in KNOB_EFFECTS
-
+# The 13 knob positions: None and Curved CRT first, then the most interesting composite effects.
+# Kaleidoscope, Psychedelic and the plain flips stay off the dial (they're in the panel and the randomizer).
+KNOB_EFFECTS = ["none", "crt", "glitch", "trails", "neon", "gameboy", "thermal", "nightvision",
+                "scanlines", "posterize", "vhs", "ascii", "datamosh"]
+assert len(KNOB_EFFECTS) == 13 and all(e in IDS for e in KNOB_EFFECTS) and KNOB_EFFECTS[:2] == ["none", "crt"]
+assert not {"kaleidoscope", "psychedelic", "rotate180", "mirror"} & set(KNOB_EFFECTS)
 
 def catalog() -> list:
-    return [{"id": i, "name": n, "cost": c, "description": d,
-             "knob": KNOB_EFFECTS.index(i) + 1 if i in KNOB_EFFECTS else None} for i, n, c, d in CATALOG]
+    return [{"id": i, "name": n, "cost": c, "group": g, "description": d,
+             "knob": KNOB_EFFECTS.index(i) + 1 if i in KNOB_EFFECTS else None} for i, n, c, g, d in CATALOG]
 
 
 def _num(v, lo, hi, label):

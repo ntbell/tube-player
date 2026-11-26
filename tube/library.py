@@ -104,10 +104,17 @@ class Library:
 
     def public_clip(self, clip: dict, progress: dict) -> dict:
         tp = self.thumb_path(clip["id"])
+        size, root, cached = clip.get("size"), clip.get("root"), None
+        if clip.get("type") == "youtube":  # once downloaded, report the cached file like an upload
+            p = self.cached_path(clip["yt_id"])
+            cached = bool(p)
+            if p:
+                size = os.path.getsize(p)
+                root = next((r.name for r in self.storage.roots if p.startswith(os.path.join(r.path, ""))), None)
         return {
             "id": clip["id"], "name": clip["name"], "type": clip.get("type", "file"),
             "status": clip["status"], "error": clip.get("error"), "selected": clip.get("selected", True),
-            "size": clip.get("size"), "duration": clip.get("duration"), "root": clip.get("root"),
+            "size": size, "duration": clip.get("duration"), "root": root, "cached": cached,
             "added": clip.get("added"), "youtube_url": clip.get("yt_url"),
             "available": self.is_playable(clip), "progress": progress.get(clip["id"]),
             "thumb": f"/api/clips/{clip['id']}/thumb?v={int(os.path.getmtime(tp))}" if os.path.exists(tp) else None,

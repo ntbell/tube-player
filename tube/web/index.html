@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#101316">
 <meta name="color-scheme" content="dark">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M21 5l11 11 11-11' stroke='%23FF8A3D' stroke-width='4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Crect x='5' y='16' width='54' height='42' rx='10' fill='%23FF8A3D'/%3E%3Crect x='11' y='22' width='34' height='30' rx='7' fill='%23101316'/%3E%3Cpath d='M15 30h26M15 37h26M15 44h26' stroke='%235ED0DD' stroke-width='2' opacity='.55'/%3E%3Ccircle cx='52' cy='30' r='3' fill='%23101316'/%3E%3Ccircle cx='52' cy='41' r='3' fill='%23101316'/%3E%3C/svg%3E">
 <title>tube</title>
 <style>
   /* Dark control panel. Everything is drawn by the browser (no web fonts, no images, one cheap animation),
@@ -12,7 +13,7 @@
   :root { color-scheme:dark;
           --bg:#101316; --surface:#181D22; --raised:#20262C; --line:#2D353C; --line2:#3A444C;
           --ink:#E8EDF0; --mute:#97A3AA; --faint:#6C777E;
-          --accent:#F3B54A; --on-accent:#1C1402; --live:#5ED0DD; --danger:#FF7B6C; --warn:#E9C46A;
+          --accent:#FF8A3D; --on-accent:#1F0C00; --live:#5ED0DD; --danger:#FF7B6C; --warn:#E9C46A;
           --r:10px; --font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
   * { box-sizing:border-box; }
   [hidden] { display:none !important; }
@@ -94,14 +95,16 @@
   .bar > div { height:100%; background:var(--accent); }
   .clip .name { font-weight:600; margin-top:.45rem; overflow-wrap:anywhere; line-height:1.3; }
   .clip .info { font-size:.84rem; color:var(--mute); }
-  .acts { display:flex; gap:.3rem; flex-wrap:wrap; margin-top:.45rem; }
-  .acts button { padding:.25rem .6rem; font-size:.85rem; min-height:36px; }
+  #clips > li.clip { display:flex; flex-direction:column; }   /* actions sit at the bottom, level across a row */
+  .acts { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:.3rem; margin-top:auto; padding-top:.5rem; }
+  .acts button { padding:.2rem 0; font-size:1rem; min-height:36px; }
+  .acts button.wide { grid-column:1 / -1; font-size:.85rem; }
   @media (pointer:coarse) { .acts button { min-height:40px; } }
   .empty { grid-column:1 / -1; padding:2rem 1rem; border:1px dashed var(--line2); border-radius:var(--r); color:var(--mute); text-align:center; }
 
   /* add clips */
   .drop { border:1px dashed var(--line2); border-radius:var(--r); padding:1rem; text-align:center; color:var(--mute); }
-  .drop.over { border-color:var(--accent); background:rgba(243,181,74,.07); }
+  .drop.over { border-color:var(--accent); background:rgba(255,138,61,.08); }
   #uploads { list-style:none; margin:.6rem 0 0; padding:0; }
   #uploads li { padding:.45rem 0; border-top:1px solid var(--line); font-size:.9rem; }
   #uploads .nm { overflow-wrap:anywhere; }
@@ -121,13 +124,15 @@
   .alert.warn { border-left-color:var(--warn); color:var(--ink); }
 
   /* effects */
-  .chips { display:grid; gap:.45rem; grid-template-columns:repeat(auto-fill,minmax(9.5rem,1fr)); margin-top:.8rem; }
+  .chips { display:grid; gap:.45rem; grid-template-columns:repeat(auto-fill,minmax(9.5rem,1fr)); }
+  .fxgroup { margin-top:.9rem; }
+  .fxgroup h3 { margin:0 0 .4rem; font-size:.78rem; font-weight:650; text-transform:uppercase; letter-spacing:.08em; color:var(--mute); }
   @media (max-width:420px) { .chips { grid-template-columns:repeat(2,minmax(0,1fr)); } }
   .chip { position:relative; text-align:left; display:flex; align-items:center; gap:.35rem; padding:.45rem .65rem; min-height:42px; }
   .chip .k { margin-left:auto; font-size:.72rem; color:var(--faint); font-variant-numeric:tabular-nums; }
   .chip.heavy .nm::after { content:" •"; color:var(--warn); }
   .chip.sel { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
-  .chip.sel .k { color:rgba(28,20,2,.65); }
+  .chip.sel .k { color:rgba(31,12,0,.65); }
   .chip.sel.heavy .nm::after { color:var(--on-accent); }
   /* the effect currently on the screen: a ring that pulses with opacity only (cheap for phones) */
   .chip.active::after { content:""; position:absolute; inset:-4px; border:2px solid var(--live); border-radius:11px; animation:pulse 1.6s ease-in-out infinite; pointer-events:none; }
@@ -331,7 +336,8 @@ function renderClips() {
     const box = h('input', { type: 'checkbox', checked: !!c.selected, 'aria-label': 'Include ' + c.name + ' in the rotation' });
     box.addEventListener('change', () => { setSelected([c.id], box.checked); act(api('PATCH', '/api/clips/' + c.id, { selected: box.checked })); });
     const pr = c.progress;
-    const info = [fmtDur(c.duration), c.type === 'youtube' ? 'downloads when first played' : (fmtBytes(c.size) + (c.root ? ' on ' + c.root : ''))].filter(Boolean).join(' · ');
+    const stored = c.size != null ? fmtBytes(c.size) + (c.root ? ' on ' + c.root : '') : '';
+    const info = [fmtDur(c.duration), c.type === 'youtube' && !c.cached ? 'downloads when first played' : stored].filter(Boolean).join(' · ');
     ul.append(h('li', { class: 'clip' + (cur ? ' current' : '') + (c.selected ? '' : ' off') },
       h('div', { class: 'thumbwrap' }, thumb, h('label', { class: 'check', title: 'In the rotation' }, box)),
       h('div', { class: 'name' }, c.name),
@@ -340,11 +346,11 @@ function renderClips() {
       c.status === 'failed' ? h('div', { class: 'err info' }, c.error) : null,
       S.status.error && S.status.error.clip_id === c.id ? h('div', { class: 'err info' }, S.status.error.message) : null,
       h('div', { class: 'acts' },
-        busy ? h('button', { class: 'danger', onclick: () => act(api('DELETE', '/api/clips/' + c.id)) }, 'Cancel') : [
+        busy ? h('button', { class: 'danger wide', onclick: () => act(api('DELETE', '/api/clips/' + c.id)) }, 'Cancel') : [
           h('button', { 'aria-label': 'Move ' + c.name + ' earlier', title: 'Move earlier', disabled: i === 0, onclick: () => move(i, -1) }, '↑'),
           h('button', { 'aria-label': 'Move ' + c.name + ' later', title: 'Move later', disabled: i === S.clips.length - 1, onclick: () => move(i, 1) }, '↓'),
-          h('button', { onclick: () => rename(c) }, 'Rename'),
-          h('button', { class: 'danger', onclick: () => { if (confirm('Delete “' + c.name + '”? This can’t be undone.')) act(api('DELETE', '/api/clips/' + c.id)); } }, 'Delete')])));
+          h('button', { 'aria-label': 'Rename ' + c.name, title: 'Rename', onclick: () => rename(c) }, '✎'),
+          h('button', { class: 'danger', 'aria-label': 'Delete ' + c.name, title: 'Delete', onclick: () => { if (confirm('Delete “' + c.name + '”? This can’t be undone.')) act(api('DELETE', '/api/clips/' + c.id)); } }, '✕')])));
   });
 }
 function move(i, d) {
@@ -511,20 +517,22 @@ function renderFx() {
     h('div', { class: 'seg', role: 'group', 'aria-label': 'How effects change' },
       FX_MODES.map(([m, label]) => h('button', { 'aria-pressed': String(fx.mode === m), onclick: () => setFx({ mode: m }) }, label))),
     h('p', { class: 'mute small help' }, FX_HELP[fx.mode] || ''),
-    timed ? h('div', { class: 'fields', role: 'radiogroup', 'aria-label': 'How often the effect changes' },
+    timed ? h('div', { class: 'fields', role: 'radiogroup', 'aria-label': 'How often the effect changes' }, h('span', { class: 'small', style: 'width:100%' }, 'Change the effect:'),
       h('div', { class: 'field' },
         h('input', { type: 'radio', name: 'dm', id: 'dmFixed', value: 'fixed', checked: d.mode === 'fixed', onchange: pushFx }),
-        h('label', { for: 'dmFixed' }, 'Change every'),
+        h('label', { for: 'dmFixed' }, 'Every'),
         h('input', { type: 'number', id: 'dFixed', min: 1, max: 3600, inputmode: 'numeric', value: d.fixed, 'aria-label': 'Seconds between changes', oninput: pushFx }), 'seconds'),
       h('div', { class: 'field' },
         h('input', { type: 'radio', name: 'dm', id: 'dmRange', value: 'range', checked: d.mode === 'range', onchange: pushFx }),
-        h('label', { for: 'dmRange' }, 'Change every'),
+        h('label', { for: 'dmRange' }, 'Randomly'),
         h('input', { type: 'number', id: 'dMin', min: 1, max: 3600, inputmode: 'numeric', value: d.min, 'aria-label': 'Shortest seconds', oninput: pushFx }), 'to',
-        h('input', { type: 'number', id: 'dMax', min: 1, max: 3600, inputmode: 'numeric', value: d.max, 'aria-label': 'Longest seconds', oninput: pushFx }), 'seconds (random)')) : null,
-    h('div', { class: 'chips' }, S.catalog.map((e) =>
-      h('button', { class: 'chip' + (e.cost === 'heavy' ? ' heavy' : ''), 'data-id': e.id, title: e.description,
-                    onclick: () => setFx({ mode: 'fixed', effect_id: e.id }) },
-        h('span', { class: 'nm' }, e.name), e.knob ? h('span', { class: 'k', title: 'Knob position' }, e.knob) : null))),
+        h('input', { type: 'number', id: 'dMax', min: 1, max: 3600, inputmode: 'numeric', value: d.max, 'aria-label': 'Longest seconds', oninput: pushFx }), 'seconds')) : null,
+    [...new Set(S.catalog.map((e) => e.group))].map((g) => h('div', { class: 'fxgroup' },
+      g === 'Off' ? null : h('h3', {}, g),
+      h('div', { class: 'chips' }, S.catalog.filter((e) => e.group === g).map((e) =>
+        h('button', { class: 'chip' + (e.cost === 'heavy' ? ' heavy' : ''), 'data-id': e.id, title: e.description,
+                      onclick: () => setFx({ mode: 'fixed', effect_id: e.id }) },
+          h('span', { class: 'nm' }, e.name), e.knob ? h('span', { class: 'k', title: 'Knob position' }, e.knob) : null))))),
     h('p', { class: 'mute small help' }, 'The ringed effect is the one on screen. Numbers are knob positions. • uses more of the Pi’s graphics chip.'),
     h('div', { class: 'knob' },
       h('span', { class: 'mute' }, 'Knob'),
