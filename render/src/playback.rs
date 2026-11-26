@@ -13,6 +13,9 @@ use crate::sys;
 use crate::v4l2::{Decoder, Frame};
 use crate::video::VideoTextures;
 
+/// For this many frames after a clip starts, a late frame delays the clock rather than being dropped.
+const START_FRAMES: u64 = 15;
+
 pub enum Step {
     /// Nothing more to do for this long (unless the decoder or a client wakes us).
     Wait(Duration),
@@ -176,7 +179,12 @@ impl Playback {
         while let Some(&f) = self.pending.front() {
             let now = Instant::now();
             let (t0, p0) = *self.clock.get_or_insert((now, f.ts_us));
-            let due = t0 + Duration::from_micros((f.ts_us - p0).max(0) as u64);
+            let mut due = t0 + Duration::from_micros((f.ts_us - p0).max(0) as u64);
+            if now > due && self.shown < START_FRAMES {
+                // The decoder is still filling its pipeline: start a little later instead of dropping a frame.
+                self.clock = Some((t0 + (now - due), p0));
+                due = now;
+            }
             if now + Duration::from_millis(3) < due {
                 return Ok(Step::Wait(due - now - Duration::from_millis(3)));
             }

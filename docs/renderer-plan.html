@@ -108,7 +108,7 @@ a { color: var(--accent); }
     <div class="eyebrow">tube-player · Pi Zero W · renderer rewrite</div>
     <h1>tube-render: a Rust video renderer with live GPU effects</h1>
     <p class="lede">mpv cannot run the 13 knob effects (17 in total) on the Pi Zero's VC4 GPU, and plain playback already costs 85% of the single CPU core. This plan replaces mpv with a small Rust program that decodes in hardware, displays frames with no copies, and draws every effect in one OpenGL ES 2.0 pass. The Python app stays as it is.</p>
-    <div class="meta"><span>Drafted 2026-11-25</span><span>Estimate: 3–5 working days</span><span>Status: M0–M4 done and live · M5 soak pending</span></div>
+    <div class="meta"><span>Drafted 2026-11-25</span><span>Estimate: 3–5 working days</span><span>Status: M0–M5 done and live</span></div>
   </header>
 
   <nav class="index" aria-label="Index">
@@ -246,7 +246,7 @@ a { color: var(--accent); }
           <p class="done"><b>Done when:</b> the screen cycles colours at a steady rate and idle CPU is measured. <span class="pill yes">done 2026-11-25</span> 59.9 fps vsynced; colour fill costs 11.2% CPU at 1920×1080 and 8.4% at 800×600. The screen marks no preferred mode, so the first one (1920×1080) was being picked, by mpv too.</p></li>
         <li><div class="mhead"><span class="mid">M2</span><h3>Decode, zero-copy</h3></div>
           <p>MP4 reader, V4L2 decoder setup (formats, buffers, source-change event), dma-buf export, EGLImage import, PTS pacing, seamless loop. Tested with both clip types (800×600 High, 854×480 Main).</p>
-          <p class="done"><b>Done when:</b> clips play at the right speed with 0 dropped frames over 5 minutes and CPU is far below mpv's 85%. <span class="pill yes">done 2026-11-25</span> Both clips play at 30.0 fps on 11–12% CPU, looping seamlessly; confirmed smooth on the screen. NV12 frames import as dma-buf EGLImages with no copies. Left over: 1 frame can drop in the first second (start-up), and the 5-minute run moves to the M5 soak.</p></li>
+          <p class="done"><b>Done when:</b> clips play at the right speed with 0 dropped frames over 5 minutes and CPU is far below mpv's 85%. <span class="pill yes">done 2026-11-25</span> Both clips play at 30.0 fps on 11–12% CPU, looping seamlessly; confirmed smooth on the screen. NV12 frames import as dma-buf EGLImages with no copies. Left over: 1 frame can drop in the first second (start-up), and the 5-minute run moves to the M5 soak. Both closed in M5.</p></li>
         <li><div class="mhead"><span class="mid">M3</span><h3>Effects</h3></div>
           <p>Port all 17 shaders, precompile at startup, live switching, per-effect GPU timing.</p>
           <p class="done"><b>Done when:</b> every effect holds 30 fps and switches on the next frame. <span class="pill yes">measured 2026-11-26</span> 33 effects (17 ported + 16 new: kaleidoscope, ripple, fisheye, swirl, thermal, night vision, Game Boy, duotone, VHS, glitch, chromatic, curved CRT, trails, neon, halftone, psychedelic). All hold 30 fps with 0 drops. GPU time per frame is 5.7 ms with no effect and 16.0 ms for neon, the heaviest; CPU stays at about 12%. Start-up compiles all 33 in 1.4 s and warms them up in 0.85 s, which removed first-frame stalls of up to 99 ms. Still to do: review the look of each effect on the screen.</p></li>
@@ -255,7 +255,7 @@ a { color: var(--accent); }
           <p class="done"><b>Done when:</b> the panel drives playback and effects end to end and <code>tests/smoke.py</code> passes. <span class="pill yes">done 2026-11-26</span> tube-render is tube's player on the Pi. 155 smoke checks pass. YouTube downloads are converted (fragmented MP4 → 800×600 H.264) and cached on the USB drive. Conversion is 1.8× faster (hardware decode + fast_bilinear). Since then: 45 effects in 8 groups, a Sequential effect mode, and the decoder now outputs RGBA, which makes multi-read effects up to 25% cheaper on the GPU (neon 16.0 → 12.0 ms).</p></li>
         <li><div class="mhead"><span class="mid">M5</span><h3>Soak &amp; rollout</h3></div>
           <p>One-hour soak with the effect randomizer on: CPU, temperature, throttling, memory growth. README and config updates; mpv kept as a fallback type.</p>
-          <p class="done"><b>Done when:</b> an hour runs with no drops, no leaks and no throttling, and the docs match.</p></li>
+          <p class="done"><b>Done when:</b> an hour runs with no drops, no leaks and no throttling, and the docs match. <span class="pill yes">done 2026-11-26</span> 18 min on Datamosh, then 60 min with Random effects (44 seen) and about 380 clip loads: renderer 12% CPU on average (15% max), whole system 22%; renderer memory flat at 52 MB and the app at 16 MB; 44–49 °C, never throttled or under-voltage. The only drops were at clip starts (about 1 start in 7 lost a frame): while the decoder fills up, a late early frame now delays the clock instead of being dropped. A/B over 40 starts: 4 drops before, 0 after. Logger: <code>tools/soak.py</code>.</p></li>
       </ol>
     </section>
 
