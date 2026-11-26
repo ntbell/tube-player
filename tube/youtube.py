@@ -6,9 +6,11 @@ import logging
 import os
 import re
 import subprocess
+import threading
 import urllib.parse
 import urllib.request
 
+from . import media
 from .util import TubeError, lowprio
 
 log = logging.getLogger("tube.youtube")
@@ -69,22 +71,44 @@ def fetch_thumbnail(url: str | None, dest: str) -> bool:
         return False
 
 
+# Cached videos are converted to the screen format like uploads (800x600 H.264, regular MP4).
+# YouTube serves fragmented MP4 that the renderer can't read, and sometimes VP9/AV1, which the
+# Pi can't decode in hardware. Files cached before this change (other names) are just evicted.
+CACHE_SUFFIX = ".tube.mp4"
+
+
 def cached_path(cache_dir: str, vid: str) -> str | None:
-    for p in glob.glob(os.path.join(cache_dir, vid + ".*")):
-        if not p.endswith((".part", ".ytdl", ".tmp")):
-            return p
-    return None
+    p = os.path.join(cache_dir, vid + CACHE_SUFFIX)
+    return p if os.path.isfile(p) else None
 
 
-def download(url: str, vid: str, cache_dir: str, cfg: dict) -> str:
+def download(url: str, vid: str, cache_dir: str, cfg: dict, cancel: threading.Event | None = None) -> str:
     os.makedirs(cache_dir, exist_ok=True)
     y = cfg["youtube"]
     r = _run([y["yt_dlp"], "--no-playlist", "--no-progress", "--no-warnings", "-q", "-f", y["format"],
-              "-o", os.path.join(cache_dir, vid + ".%(ext)s"), "--", url], y.get("timeout_s", 900))
-    path = cached_path(cache_dir, vid)
-    if r.returncode != 0 or not path:
+              "-o", os.path.join(cache_dir, vid + ".src.%(ext)s"), "--", url], y.get("timeout_s", 900))
+    srcs = [p for p in glob.glob(os.path.join(cache_dir, vid + ".src.*")) if not p.endswith((".part", ".ytdl"))]
+    if r.returncode != 0 or not srcs:
+        for p in glob.glob(os.path.join(cache_dir, vid + ".src.*")):
+            _remove(p)
         raise TubeError("youtube_failed", "Couldn't download this video: " + _last_error(r.stderr), 502)
-    return path
+    dst = os.path.join(cache_dir, vid + CACHE_SUFFIX)
+    tmp = dst + ".tmp"
+    try:
+        info = media.probe(srcs[0], cfg)
+        media.transcode(srcs[0], tmp, info, cfg, lambda p: None, cancel or threading.Event())
+        os.replace(tmp, dst)
+    finally:
+        for p in srcs + [tmp]:
+            _remove(p)
+    return dst
+
+
+def _remove(p: str):
+    try:
+        os.remove(p)
+    except FileNotFoundError:
+        pass
 
 
 def evict(cache_dir: str, max_bytes: int, keep: set):

@@ -215,6 +215,15 @@ impl Effects {
         self.last_feedback = None;
     }
 
+    pub fn clear_black(&mut self) {
+        unsafe {
+            (self.gl.glBindFramebuffer)(gl::FRAMEBUFFER, 0);
+            (self.gl.glClearColor)(0.0, 0.0, 0.0, 1.0);
+            (self.gl.glClear)(gl::COLOR_BUFFER_BIT);
+        }
+        self.last_feedback = None;
+    }
+
     /// Waits for the GPU to finish (benchmarking only).
     pub fn finish(&self) {
         unsafe { (self.gl.glFinish)() }

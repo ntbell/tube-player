@@ -97,14 +97,13 @@ class MockPlayer:
         pass
 
 
+
 class MpvPlayer:
-    """Keeps one mpv running (idle, black, fullscreen) and drives it over its IPC socket."""
+    """Keeps one player process running (idle, black, fullscreen) and drives it over mpv's JSON IPC."""
 
     def __init__(self, cfg: dict):
         pc = cfg["player"]
-        self.mpv = pc["mpv_path"]
         self.sock = pc["socket"]
-        self.extra = list(pc.get("extra_args", []))
         self.pc = pc  # read live, so Settings changes (like the timeout) apply immediately
         self._lock = threading.RLock()
         self._rid = 0
@@ -115,8 +114,14 @@ class MpvPlayer:
         self._closing = False
         self.on_end = None  # callback(reason): "eof" or "error"
         self._start()
-        threading.Thread(target=self._watch, daemon=True, name="mpv-watch").start()
-        threading.Thread(target=self._events, daemon=True, name="mpv-events").start()
+        threading.Thread(target=self._watch, daemon=True, name="player-watch").start()
+        threading.Thread(target=self._events, daemon=True, name="player-events").start()
+
+    def _args(self) -> list:
+        pc = self.pc
+        return [pc["mpv_path"], "--idle=yes", "--force-window=yes", "--no-audio", "--loop-file=inf", "--fs",
+                "--no-osc", "--osd-level=0", "--no-input-default-bindings", "--msg-level=all=warn",
+                "--cursor-autohide=always", f"--input-ipc-server={self.sock}", *pc.get("extra_args", [])]
 
     def _start(self):
         os.makedirs(os.path.dirname(self.sock), exist_ok=True)
@@ -124,17 +129,15 @@ class MpvPlayer:
             os.unlink(self.sock)
         except FileNotFoundError:
             pass
-        args = [self.mpv, "--idle=yes", "--force-window=yes", "--no-audio", "--loop-file=inf", "--fs",
-                "--no-osc", "--osd-level=0", "--no-input-default-bindings", "--msg-level=all=warn",
-                "--cursor-autohide=always", f"--input-ipc-server={self.sock}", *self.extra]
-        log.info("starting mpv: %s", " ".join(args))
+        args = self._args()
+        log.info("starting player: %s", " ".join(args))
         self._proc = subprocess.Popen(args, stdin=subprocess.DEVNULL)
 
     def _watch(self):
         while not self._closing:
             time.sleep(2)
             if self._proc and self._proc.poll() is not None and not self._closing:
-                log.warning("mpv exited (%s); restarting", self._proc.returncode)
+                log.warning("player exited (%s); restarting", self._proc.returncode)
                 try:
                     self._start()
                     if self._shader:
@@ -142,10 +145,10 @@ class MpvPlayer:
                     if self._file:
                         self.play(self._file, self._loops)
                 except Exception:
-                    log.exception("couldn't restore mpv")
+                    log.exception("couldn't restore the player")
 
     def _events(self):
-        """Listens on its own socket for end-of-file events (a clip finished all its loops)."""
+        """Listens on its own connection for end-of-file events (a clip finished all its loops)."""
         while not self._closing:
             s = None
             try:
@@ -168,7 +171,7 @@ class MpvPlayer:
                             if cb:
                                 cb(msg["reason"])
             except Exception as e:
-                log.debug("mpv event listener: %s", e)
+                log.debug("player event listener: %s", e)
             finally:
                 if s:
                     s.close()
@@ -184,157 +187,13 @@ class MpvPlayer:
             except OSError:
                 s.close()
                 if time.time() > deadline:
-                    raise PlayerError("mpv isn't answering on " + self.sock)
+                    raise PlayerError("the player isn't answering on " + self.sock)
                 time.sleep(0.2)
 
     def _cmd(self, *command, timeout=4.0):
         with self._lock:
             self._rid += 1
             return ipc_command(self.sock, list(command), timeout, connect_wait=10, rid=self._rid)
-
-    def set_loops(self, loops):
-        self.loops = loops
-        self.calls.append(("loops", loops))
-
-    def fire_end(self, reason="eof"):
-        if self.on_end:
-            self.on_end(reason)
-
-    def stop(self):
-        self.file = None
-        self.calls.append(("stop",))
-
-    def set_shader(self, path):
-        self.shader = path
-        self.calls.append(("shader", path))
-
-    def alive(self):
-        return True
-
-    def shutdown(self):
-        pass
-
-
-class MpvPlayer:
-    """Keeps one mpv running (idle, black, fullscreen) and drives it over its IPC socket."""
-
-    def __init__(self, cfg: dict):
-        pc = cfg["player"]
-        self.mpv = pc["mpv_path"]
-        self.sock = pc["socket"]
-        self.extra = list(pc.get("extra_args", []))
-        self.pc = pc  # read live, so Settings changes (like the timeout) apply immediately
-        self._lock = threading.RLock()
-        self._rid = 0
-        self._proc = None
-        self._file = None
-        self._loops = None
-        self._shader = None
-        self._closing = False
-        self.on_end = None  # callback(reason): "eof" or "error"
-        self._start()
-        threading.Thread(target=self._watch, daemon=True, name="mpv-watch").start()
-        threading.Thread(target=self._events, daemon=True, name="mpv-events").start()
-
-    def _start(self):
-        os.makedirs(os.path.dirname(self.sock), exist_ok=True)
-        try:
-            os.unlink(self.sock)
-        except FileNotFoundError:
-            pass
-        args = [self.mpv, "--idle=yes", "--force-window=yes", "--no-audio", "--loop-file=inf", "--fs",
-                "--no-osc", "--osd-level=0", "--no-input-default-bindings", "--msg-level=all=warn",
-                "--cursor-autohide=always", f"--input-ipc-server={self.sock}", *self.extra]
-        log.info("starting mpv: %s", " ".join(args))
-        self._proc = subprocess.Popen(args, stdin=subprocess.DEVNULL)
-
-    def _watch(self):
-        while not self._closing:
-            time.sleep(2)
-            if self._proc and self._proc.poll() is not None and not self._closing:
-                log.warning("mpv exited (%s); restarting", self._proc.returncode)
-                try:
-                    self._start()
-                    if self._shader:
-                        self.set_shader(self._shader)
-                    if self._file:
-                        self.play(self._file, self._loops)
-                except Exception:
-                    log.exception("couldn't restore mpv")
-
-    def _events(self):
-        """Listens on its own socket for end-of-file events (a clip finished all its loops)."""
-        while not self._closing:
-            s = None
-            try:
-                s = self._connect()
-                s.settimeout(None)
-                buf = b""
-                while not self._closing:
-                    chunk = s.recv(65536)
-                    if not chunk:
-                        break
-                    buf += chunk
-                    while b"\n" in buf:
-                        line, buf = buf.split(b"\n", 1)
-                        try:
-                            msg = json.loads(line)
-                        except ValueError:
-                            continue
-                        if msg.get("event") == "end-file" and msg.get("reason") in ("eof", "error"):
-                            cb = self.on_end
-                            if cb:
-                                cb(msg["reason"])
-            except Exception as e:
-                log.debug("mpv event listener: %s", e)
-            finally:
-                if s:
-                    s.close()
-            time.sleep(1)
-
-    def _connect(self):
-        deadline = time.time() + 10
-        while True:
-            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            try:
-                s.connect(self.sock)
-                return s
-            except OSError:
-                s.close()
-                if time.time() > deadline:
-                    raise PlayerError("mpv isn't answering on " + self.sock)
-                time.sleep(0.2)
-
-    def _cmd(self, *command, timeout=4.0):
-        with self._lock:
-            self._rid += 1
-            rid = self._rid
-            s = self._connect()
-            try:
-                s.sendall(json.dumps({"command": list(command), "request_id": rid}).encode() + b"\n")
-                buf, deadline = b"", time.time() + timeout
-                while time.time() < deadline:
-                    s.settimeout(max(0.1, deadline - time.time()))
-                    try:
-                        chunk = s.recv(65536)
-                    except socket.timeout:
-                        break
-                    if not chunk:
-                        break
-                    buf += chunk
-                    while b"\n" in buf:
-                        line, buf = buf.split(b"\n", 1)
-                        try:
-                            msg = json.loads(line)
-                        except ValueError:
-                            continue
-                        if msg.get("request_id") == rid:
-                            if msg.get("error") != "success":
-                                raise PlayerError(f"mpv: {msg.get('error')}")
-                            return msg.get("data")
-                raise PlayerError("mpv didn't answer in time")
-            finally:
-                s.close()
 
     def set_loops(self, loops):
         """loops = extra repeats after the first play; None means loop forever."""
@@ -365,5 +224,23 @@ class MpvPlayer:
             self._proc.terminate()
 
 
+class TubePlayer(MpvPlayer):
+    """tube-render: zero-copy hardware decode with live GPU effects (render/ in this repo).
+    It speaks the same IPC subset, so only the command line differs. Effects are precompiled at
+    start-up and picked by file name (sepia.glsl -> the sepia effect), so switching is instant."""
+
+    def _args(self) -> list:
+        pc = self.pc
+        args = [pc["render_path"], "--daemon", "--socket", self.sock, "--shaders", pc["render_shaders"]]
+        if pc.get("render_mode"):
+            args += ["--mode", pc["render_mode"]]
+        return args
+
+
 def make_player(cfg: dict):
-    return MockPlayer() if cfg["player"]["type"] == "mock" else MpvPlayer(cfg)
+    kind = cfg["player"]["type"]
+    if kind == "mock":
+        return MockPlayer()
+    if kind == "tube":
+        return TubePlayer(cfg)
+    return MpvPlayer(cfg)

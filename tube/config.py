@@ -19,11 +19,14 @@ DEFAULTS = {
     "max_upload_gb": 10,
     "cache": {"max_gb": 5.0, "dir": None},
     "player": {
-        "type": "mpv",  # "mpv" or "mock"
-        "mpv_path": "mpv",
+        "type": "tube",  # "tube" (tube-render, live effects), "mpv" (fallback, no effects on a Pi Zero) or "mock"
         "socket": "/run/tube/mpv.sock",
+        "shader_timeout_s": 30,  # how long to wait for the player to switch an effect
+        "render_path": "/opt/tube/bin/tube-render",
+        "render_shaders": "/opt/tube/render/shaders",
+        "render_mode": None,  # e.g. "800x600@60"; default: 800x600@60 if the screen offers it
+        "mpv_path": "mpv",
         "extra_args": [],
-        "shader_timeout_s": 30,  # how long to wait for mpv to switch an effect on a slow Pi
     },
     "display": {"off_command": None, "on_command": None},
     "knob": {"enabled": False, "device": None, "invert": False, "events_per_notch": 1},
@@ -33,7 +36,9 @@ DEFAULTS = {
         "width": 800,
         "height": 600,
         "fit": "stretch",  # stretch | fit (black bars) | fill (crop)
-        "scale_flags": "bicubic",  # "neighbor" keeps pixel art crisp
+        # fast_bilinear is ~1.8x faster than bicubic on a Pi Zero (slightly softer); "neighbor" keeps pixel art crisp
+        "scale_flags": "fast_bilinear",
+        "hw_decode": True,  # decode H.264 sources with the Pi's hardware decoder (falls back to software)
         "fps_max": 30,
         "video_args": ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23"],
     },

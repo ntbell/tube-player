@@ -1,10 +1,12 @@
 #[macro_use]
 mod dl;
+mod daemon;
 mod effects;
 mod egl;
 mod gl;
 mod kms;
 mod mp4;
+mod playback;
 mod player;
 mod v4l2;
 mod video;
@@ -13,9 +15,9 @@ use std::time::Instant;
 
 use kms::ModeWant;
 
-const USAGE: &str = "usage: tube-render [--card /dev/dri/card0] [--mode WxH[@HZ]] \
-(--list-modes | --test-colors SECONDS | --play FILE [--seconds N] [--format nv12|yu12|rgba] [--retarget] \
-[--shaders DIR] [--effect ID] [--bench SECONDS_EACH])";
+const USAGE: &str = "usage: tube-render [--card /dev/dri/card0] [--mode WxH[@HZ]] [--shaders DIR] \
+(--daemon --socket PATH | --list-modes | --test-colors SECONDS | \
+--play FILE [--seconds N] [--format nv12|yu12|rgba] [--retarget] [--effect ID] [--bench SECONDS_EACH])";
 
 fn main() {
     if let Err(e) = run() {
@@ -30,6 +32,8 @@ fn run() -> Result<(), String> {
     let mut test_secs = None;
     let mut list = false;
     let mut play = None;
+    let mut daemon_mode = false;
+    let mut socket = "/run/tube/mpv.sock".to_string();
     let mut opt = player::Options {
         cap_fourcc: v4l2::FMT_NV12,
         retarget_each_frame: false,
@@ -64,14 +68,20 @@ fn run() -> Result<(), String> {
             "--shaders" => opt.shaders = val()?,
             "--effect" => opt.effect = val()?,
             "--bench" => opt.bench_each = Some(val()?.parse().map_err(|_| USAGE.to_string())?),
+            "--daemon" => daemon_mode = true,
+            "--socket" => socket = val()?,
             _ => return Err(USAGE.into()),
         }
     }
-    if !list && test_secs.is_none() && play.is_none() {
+    if !daemon_mode && !list && test_secs.is_none() && play.is_none() {
         return Err(USAGE.into());
     }
 
     let mut d = egl::Display::open(&card, want)?;
+    if daemon_mode {
+        let o = daemon::DaemonOptions { socket, shaders: opt.shaders.clone(), cap_fourcc: opt.cap_fourcc };
+        return daemon::run(&mut d, &o);
+    }
     println!("screen: {} ({} modes offered)", d.kms.mode.label(), d.kms.modes.len());
     if list {
         for m in &d.kms.modes {

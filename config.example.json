@@ -21,8 +21,10 @@
     "max_gb": 5
   },
   "player": {
-    "type": "mpv",
+    "type": "tube",
     "socket": "/run/tube/mpv.sock",
+    "render_path": "/opt/tube/bin/tube-render",
+    "render_shaders": "/opt/tube/render/shaders",
     "extra_args": [
       "--vo=gpu",
       "--gpu-context=drm",

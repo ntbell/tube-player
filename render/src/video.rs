@@ -30,6 +30,7 @@ const EGL_NONE: i32 = 0x3038;
 // DRM fourccs match V4L2's for these formats (NV12, YU12 = DRM YUV420, AB24 = DRM ABGR8888).
 
 type CreateImage = unsafe extern "C" fn(*mut c_void, *mut c_void, u32, *mut c_void, *const i32) -> *mut c_void;
+type DestroyImage = unsafe extern "C" fn(*mut c_void, *mut c_void) -> u32;
 type TargetTexture = unsafe extern "C" fn(u32, *mut c_void);
 
 /// Shared vertex shader: a fullscreen quad with v_uv = (0,0) at the top-left of the video.
@@ -46,6 +47,8 @@ static QUAD: [f32; 8] = [-1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, 1.0];
 pub struct VideoTextures {
     gl: Gl,
     target_texture: TargetTexture,
+    destroy_image: DestroyImage,
+    dpy: *mut c_void,
     images: Vec<*mut c_void>,
     textures: Vec<u32>,
     /// Re-attach the image to its texture before every draw (needed if the driver caches a converted copy).
@@ -58,6 +61,7 @@ impl VideoTextures {
         let create: CreateImage = unsafe { std::mem::transmute(d.proc_address("eglCreateImageKHR")?) };
         let target_texture: TargetTexture =
             unsafe { std::mem::transmute(d.proc_address("glEGLImageTargetTexture2DOES")?) };
+        let destroy_image: DestroyImage = unsafe { std::mem::transmute(d.proc_address("eglDestroyImageKHR")?) };
         let mut images = Vec::new();
         let mut textures = Vec::new();
         for &fd in &layout.dmabufs {
@@ -87,7 +91,7 @@ impl VideoTextures {
             (gl.glVertexAttribPointer)(0, 2, gl::FLOAT, 0, 0, QUAD.as_ptr() as *const c_void);
             (gl.glEnableVertexAttribArray)(0);
         }
-        Ok(VideoTextures { gl, target_texture, images, textures, retarget_each_frame: false })
+        Ok(VideoTextures { gl, target_texture, destroy_image, dpy: d.dpy, images, textures, retarget_each_frame: false })
     }
 
     /// The external texture holding decoder buffer `index`.
@@ -106,6 +110,18 @@ impl VideoTextures {
         unsafe {
             (self.gl.glClearColor)(0.0, 0.0, 0.0, 1.0);
             (self.gl.glClear)(gl::COLOR_BUFFER_BIT);
+        }
+    }
+}
+
+impl Drop for VideoTextures {
+    /// Frees the per-clip textures and images (the player runs for days, loading a clip a minute).
+    fn drop(&mut self) {
+        unsafe {
+            (self.gl.glDeleteTextures)(self.textures.len() as i32, self.textures.as_ptr());
+            for &img in &self.images {
+                (self.destroy_image)(self.dpy, img);
+            }
         }
     }
 }

@@ -5,6 +5,7 @@ edition = "2021"
 description = "Zero-copy H.264 player with live GLES2 effects for the Pi Zero W (replaces mpv for tube)"
 
 [dependencies]
+serde_json = "1"
 
 [profile.release]
 opt-level = 3

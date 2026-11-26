@@ -51,6 +51,7 @@ dl_table!(Gl, "libGLESv2.so.2", {
     fn glUniform1f(i32, f32);
     fn glUniform2f(i32, f32, f32);
     fn glGenTextures(i32, *mut u32);
+    fn glDeleteTextures(i32, *const u32);
     fn glBindTexture(u32, u32);
     fn glActiveTexture(u32);
     fn glTexParameteri(u32, u32, i32);

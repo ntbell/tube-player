@@ -33,6 +33,24 @@ CATALOG = [
     ("bright", "Bright", "light", "Lifts brightness."),
     ("contrast", "High contrast", "light", "Punchier darks and lights."),
     ("vivid", "Vivid", "light", "Boosts colour saturation."),
+    # Added with tube-render (GLES2 on the Pi's GPU). Costs measured on a Pi Zero W at 800x600:
+    # "light" < 9 ms of GPU per frame, "medium" 9-13 ms, "heavy" 13-17 ms (budget 33 ms at 30 fps).
+    ("kaleidoscope", "Kaleidoscope", "medium", "Eight mirrored wedges around the centre, slowly turning."),
+    ("ripple", "Ripple", "light", "Water-like rings spreading out from the centre."),
+    ("fisheye", "Fisheye", "light", "Lens bulge: the centre is magnified."),
+    ("swirl", "Swirl", "medium", "A whirlpool at the centre that winds and unwinds."),
+    ("thermal", "Thermal camera", "light", "Brightness shown as a heat-camera palette."),
+    ("nightvision", "Night vision", "light", "Green, grainy image intensifier with dark edges."),
+    ("gameboy", "Game Boy", "light", "Four shades of green with dithered chunky pixels."),
+    ("duotone", "Duotone", "light", "Violet shadows and orange highlights."),
+    ("vhs", "VHS tape", "heavy", "Wobble, smeared colour, a rolling tracking band and tape noise."),
+    ("glitch", "Glitch", "medium", "Bursts of sliced rows, split colours and inverted blocks."),
+    ("chromatic", "Chromatic aberration", "light", "Red and blue fringes towards the edges."),
+    ("crt", "Curved CRT", "light", "Bulging glass, scanlines and RGB phosphor stripes."),
+    ("trails", "Trails", "medium", "Moving things leave fading ghost copies."),
+    ("neon", "Neon edges", "heavy", "Glowing rainbow outlines on black."),
+    ("halftone", "Halftone", "light", "Newspaper-print dots sized by darkness."),
+    ("psychedelic", "Psychedelic", "medium", "Kaleidoscope with cycling rainbow colours and a breathing zoom."),
 ]
 IDS = [c[0] for c in CATALOG]
 
