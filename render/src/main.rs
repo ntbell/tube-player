@@ -1,8 +1,91 @@
+#[macro_use]
+mod dl;
+mod egl;
+mod gl;
+mod kms;
+
+use std::time::Instant;
+
+use kms::ModeWant;
+
+const USAGE: &str = "usage: tube-render [--card /dev/dri/card0] [--mode WxH[@HZ]] (--list-modes | --test-colors SECONDS)";
+
 fn main() {
-    println!(
-        "tube-render {} on {}/{}",
-        env!("CARGO_PKG_VERSION"),
-        std::env::consts::OS,
-        std::env::consts::ARCH
-    );
+    if let Err(e) = run() {
+        eprintln!("tube-render: {e}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<(), String> {
+    let mut card = "/dev/dri/card0".to_string();
+    let mut want = None;
+    let mut test_secs = None;
+    let mut list = false;
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--card" => card = args.next().ok_or(USAGE)?,
+            "--mode" => {
+                let m = args.next().ok_or(USAGE)?;
+                want = Some(ModeWant::parse(&m).ok_or_else(|| format!("bad --mode {m:?}, expected e.g. 800x600@60"))?);
+            }
+            "--list-modes" => list = true,
+            "--test-colors" => {
+                test_secs = Some(args.next().ok_or(USAGE)?.parse::<f32>().map_err(|_| USAGE.to_string())?)
+            }
+            _ => return Err(USAGE.into()),
+        }
+    }
+    if !list && test_secs.is_none() {
+        return Err(USAGE.into());
+    }
+
+    let mut d = egl::Display::open(&card, want)?;
+    println!("screen modes:");
+    for m in &d.kms.modes {
+        println!("  {}{}", m.label(), if m.preferred() { "  (preferred)" } else { "" });
+    }
+    println!("using {}", d.kms.mode.label());
+    let gl = gl::Gl::load()?;
+    println!("GL: {} / {}", gl.string(gl::RENDERER), gl.string(gl::VERSION));
+    let ext = d.extensions();
+    println!("EGL dma-buf import: {}", ext.contains("EGL_EXT_image_dma_buf_import"));
+    if list {
+        return Ok(());
+    }
+
+    let secs = test_secs.unwrap();
+    let colors = [(1.0, 0.0, 0.0, "red"), (0.0, 1.0, 0.0, "green"), (0.0, 0.0, 1.0, "blue"), (1.0, 1.0, 1.0, "white")];
+    unsafe { (gl.glViewport)(0, 0, d.width as i32, d.height as i32) };
+    let start = Instant::now();
+    let cpu0 = cpu_ticks();
+    let mut frames = 0u32;
+    let mut shown = usize::MAX;
+    while start.elapsed().as_secs_f32() < secs {
+        let i = (start.elapsed().as_secs() as usize / 2) % colors.len();
+        if i != shown {
+            println!("  showing {}", colors[i].3);
+            shown = i;
+        }
+        let (r, g, b, _) = colors[i];
+        unsafe {
+            (gl.glClearColor)(r, g, b, 1.0);
+            (gl.glClear)(gl::COLOR_BUFFER_BIT);
+        }
+        d.present()?;
+        frames += 1;
+    }
+    let el = start.elapsed().as_secs_f32();
+    let cpu = (cpu_ticks() - cpu0) as f32 / 100.0 / el * 100.0;
+    println!("{frames} frames in {el:.1} s = {:.1} fps, CPU {cpu:.1}%", frames as f32 / el);
+    Ok(())
+}
+
+/// utime + stime of this process in clock ticks (100 per second on the Pi).
+fn cpu_ticks() -> u64 {
+    let s = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+    let rest = s.rsplit_once(')').map(|(_, r)| r).unwrap_or("");
+    let f: Vec<&str> = rest.split_whitespace().collect();
+    f.get(11).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0) + f.get(12).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0)
 }
