@@ -3,12 +3,17 @@ mod dl;
 mod egl;
 mod gl;
 mod kms;
+mod mp4;
+mod player;
+mod v4l2;
+mod video;
 
 use std::time::Instant;
 
 use kms::ModeWant;
 
-const USAGE: &str = "usage: tube-render [--card /dev/dri/card0] [--mode WxH[@HZ]] (--list-modes | --test-colors SECONDS)";
+const USAGE: &str = "usage: tube-render [--card /dev/dri/card0] [--mode WxH[@HZ]] \
+(--list-modes | --test-colors SECONDS | --play FILE [--seconds N] [--format nv12|yu12|rgba] [--retarget])";
 
 fn main() {
     if let Err(e) = run() {
@@ -22,39 +27,56 @@ fn run() -> Result<(), String> {
     let mut want = None;
     let mut test_secs = None;
     let mut list = false;
+    let mut play = None;
+    let mut opt = player::Options { cap_fourcc: v4l2::FMT_NV12, retarget_each_frame: false, seconds: 30.0, report_every: 5.0 };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
+        let mut val = || args.next().ok_or_else(|| USAGE.to_string());
         match a.as_str() {
-            "--card" => card = args.next().ok_or(USAGE)?,
+            "--card" => card = val()?,
             "--mode" => {
-                let m = args.next().ok_or(USAGE)?;
+                let m = val()?;
                 want = Some(ModeWant::parse(&m).ok_or_else(|| format!("bad --mode {m:?}, expected e.g. 800x600@60"))?);
             }
             "--list-modes" => list = true,
-            "--test-colors" => {
-                test_secs = Some(args.next().ok_or(USAGE)?.parse::<f32>().map_err(|_| USAGE.to_string())?)
+            "--test-colors" => test_secs = Some(val()?.parse::<f32>().map_err(|_| USAGE.to_string())?),
+            "--play" => play = Some(val()?),
+            "--seconds" => opt.seconds = val()?.parse().map_err(|_| USAGE.to_string())?,
+            "--format" => {
+                opt.cap_fourcc = match val()?.as_str() {
+                    "nv12" => v4l2::FMT_NV12,
+                    "yu12" => v4l2::FMT_YU12,
+                    "rgba" => v4l2::FMT_RGBA,
+                    other => return Err(format!("unknown --format {other:?}")),
+                }
             }
+            "--retarget" => opt.retarget_each_frame = true,
             _ => return Err(USAGE.into()),
         }
     }
-    if !list && test_secs.is_none() {
+    if !list && test_secs.is_none() && play.is_none() {
         return Err(USAGE.into());
     }
 
     let mut d = egl::Display::open(&card, want)?;
-    println!("screen modes:");
-    for m in &d.kms.modes {
-        println!("  {}{}", m.label(), if m.preferred() { "  (preferred)" } else { "" });
-    }
-    println!("using {}", d.kms.mode.label());
-    let gl = gl::Gl::load()?;
-    println!("GL: {} / {}", gl.string(gl::RENDERER), gl.string(gl::VERSION));
-    let ext = d.extensions();
-    println!("EGL dma-buf import: {}", ext.contains("EGL_EXT_image_dma_buf_import"));
+    println!("screen: {} ({} modes offered)", d.kms.mode.label(), d.kms.modes.len());
     if list {
+        for m in &d.kms.modes {
+            println!("  {}{}", m.label(), if m.preferred() { "  (preferred)" } else { "" });
+        }
+        return Ok(());
+    }
+    if let Some(path) = play {
+        let st = player::play(&mut d, &path, &opt)?;
+        println!(
+            "done: shown {}, dropped {} (worst {:.1} ms late), decoded {}, loops {}",
+            st.shown, st.dropped, st.late_max_ms, st.decoded, st.loops
+        );
         return Ok(());
     }
 
+    let gl = gl::Gl::load()?;
+    println!("GL: {} / {}", gl.string(gl::RENDERER), gl.string(gl::VERSION));
     let secs = test_secs.unwrap();
     let colors = [(1.0, 0.0, 0.0, "red"), (0.0, 1.0, 0.0, "green"), (0.0, 0.0, 1.0, "blue"), (1.0, 1.0, 1.0, "white")];
     unsafe { (gl.glViewport)(0, 0, d.width as i32, d.height as i32) };
@@ -83,7 +105,7 @@ fn run() -> Result<(), String> {
 }
 
 /// utime + stime of this process in clock ticks (100 per second on the Pi).
-fn cpu_ticks() -> u64 {
+pub fn cpu_ticks() -> u64 {
     let s = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
     let rest = s.rsplit_once(')').map(|(_, r)| r).unwrap_or("");
     let f: Vec<&str> = rest.split_whitespace().collect();
