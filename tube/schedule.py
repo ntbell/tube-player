@@ -77,20 +77,25 @@ class Scheduler:
 
     # ---- evaluation ----------------------------------------------------
     def _events_on(self, day) -> list:
+        """A day's events. A sleep time earlier than that day's wake time is the next morning,
+        so "wake 20:00, sleep 00:00" on Friday means Friday night until midnight."""
         entry = self.get()[DAYS[day.weekday()]]
         out = []
         for action in ("wake", "sleep"):  # sleep last, so it wins a tie
             t = entry.get(action)
             if t:
                 h, m = map(int, t.split(":"))
-                out.append((datetime(day.year, day.month, day.day, h, m), action))
+                at = datetime(day.year, day.month, day.day, h, m)
+                if action == "sleep" and entry.get("wake") and t < entry["wake"]:
+                    at += timedelta(days=1)
+                out.append((at, action))
         return out
 
     def _latest_between(self, start: datetime | None, end: datetime):
         """Latest event in (start, end]; with start=None, the latest event in the past week."""
         lo = start or end - timedelta(days=8)
         found = []
-        day = lo.date()
+        day = lo.date() - timedelta(days=1)  # the day before can own an overnight sleep
         while day <= end.date():
             found += [e for e in self._events_on(day) if lo < e[0] <= end]
             day += timedelta(days=1)

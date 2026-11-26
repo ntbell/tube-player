@@ -590,7 +590,9 @@ try:
 
     print("schedule")
     s, j, _ = req("GET", "/api/schedule")
-    ok(all(v == {"wake": None, "sleep": None} for v in j["schedule"].values()) and "timezone" in j["clock"], "schedule starts empty (None every day); clock info shown")
+    ok(all(v["wake"] == "20:00" for v in j["schedule"].values())
+       and [j["schedule"][d]["sleep"] for d in ("mon", "thu", "fri", "sun")] == ["21:00", "21:00", "00:00", "00:00"]
+       and "timezone" in j["clock"], "default schedule: on 20:00 daily, off 21:00 Mon-Thu and midnight Fri-Sun; clock info shown")
     ok(req("PUT", "/api/schedule", {"days": {"mon": {"wake": "07:30", "sleep": "23:00"}}})[0] == 200, "set one day")
     ok(req("PUT", "/api/schedule", {"days": {"mon": {"wake": "25:00"}}})[0] == 400, "bad time rejected")
     ok(req("PUT", "/api/schedule", {"days": {"mon": {"wake": "23:00"}}})[0] == 400, "wake and sleep can't match")
@@ -633,6 +635,16 @@ try:
     ok(ctl4.log == ["sleep"], "a day with None/None carries the previous night's state")
     sc5, ctl5, _ = mk(datetime(2026, 11, 24, 12, 0), synced=False); sc5.tick()
     ok(ctl5.log == [], "schedule waits until the clock is synced")
+    # Overnight: a sleep time earlier than the wake time is the next morning.
+    req("PUT", "/api/schedule", {"days": {"fri": {"wake": "20:00", "sleep": "00:00"}, "sat": {"wake": None, "sleep": None}}})
+    sc7, ctl7, t7 = mk(datetime(2026, 11, 27, 19, 0)); sc7.tick()      # Friday 19:00; Thursday slept at 22:00
+    t7["t"] = datetime(2026, 11, 27, 20, 0, 5); sc7.tick()
+    t7["t"] = datetime(2026, 11, 27, 23, 59); sc7.tick()
+    ok(ctl7.log == ["sleep", "wake"], "Friday wakes at 20:00 and is still awake at 23:59")
+    t7["t"] = datetime(2026, 11, 28, 0, 0, 10); sc7.tick()
+    ok(ctl7.log == ["sleep", "wake", "sleep"], "Friday's 00:00 sleep happens at midnight that night")
+    sc8, ctl8, _ = mk(datetime(2026, 11, 28, 0, 30)); sc8.tick()
+    ok(ctl8.log == ["sleep"], "booting at 00:30 on Saturday comes up asleep (Friday's overnight sleep)")
     req("PUT", "/api/schedule", {"all": {"wake": None, "sleep": None}})
     sc6, ctl6, _ = mk(datetime(2026, 11, 24, 12, 0)); sc6.tick()
     ok(ctl6.log == [], "None every day: the schedule never fires")
