@@ -108,7 +108,7 @@ a { color: var(--accent); }
     <div class="eyebrow">tube-player · Pi Zero W · renderer rewrite</div>
     <h1>tube-render: a Rust video renderer with live GPU effects</h1>
     <p class="lede">mpv cannot run the 13 knob effects (17 in total) on the Pi Zero's VC4 GPU, and plain playback already costs 85% of the single CPU core. This plan replaces mpv with a small Rust program that decodes in hardware, displays frames with no copies, and draws every effect in one OpenGL ES 2.0 pass. The Python app stays as it is.</p>
-    <div class="meta"><span>Drafted 2026-11-25</span><span>Estimate: 3–5 working days</span><span>Status: M0–M2 done · M3 measured, look review pending</span></div>
+    <div class="meta"><span>Drafted 2026-11-25</span><span>Estimate: 3–5 working days</span><span>Status: M0–M4 done and live · M5 soak pending</span></div>
   </header>
 
   <nav class="index" aria-label="Index">
@@ -252,7 +252,7 @@ a { color: var(--accent); }
           <p class="done"><b>Done when:</b> every effect holds 30 fps and switches on the next frame. <span class="pill yes">measured 2026-11-26</span> 33 effects (17 ported + 16 new: kaleidoscope, ripple, fisheye, swirl, thermal, night vision, Game Boy, duotone, VHS, glitch, chromatic, curved CRT, trails, neon, halftone, psychedelic). All hold 30 fps with 0 drops. GPU time per frame is 5.7 ms with no effect and 16.0 ms for neon, the heaviest; CPU stays at about 12%. Start-up compiles all 33 in 1.4 s and warms them up in 0.85 s, which removed first-frame stalls of up to 99 ms. Still to do: review the look of each effect on the screen.</p></li>
         <li><div class="mhead"><span class="mid">M4</span><h3>Integration</h3></div>
           <p>mpv-compatible socket, <code>player.type = "tube"</code>, loops, end-of-clip, stop/sleep, crash restart, diagnose properties, player.py cleanup. YouTube downloads go through the 800×600 H.264 conversion before caching (they arrive as fragmented MP4, which the renderer doesn't read). Speed up conversion: 20 s of 854×480 video took 345 s, because ffmpeg decodes and scales in software. Try the hardware decoder (<code>-c:v h264_v4l2m2m</code> before <code>-i</code>) and a cheaper scaler.</p>
-          <p class="done"><b>Done when:</b> the panel drives playback and effects end to end and <code>tests/smoke.py</code> passes.</p></li>
+          <p class="done"><b>Done when:</b> the panel drives playback and effects end to end and <code>tests/smoke.py</code> passes. <span class="pill yes">done 2026-11-26</span> tube-render is tube's player on the Pi. 155 smoke checks pass. YouTube downloads are converted (fragmented MP4 → 800×600 H.264) and cached on the USB drive. Conversion is 1.8× faster (hardware decode + fast_bilinear). Since then: 45 effects in 8 groups, a Sequential effect mode, and the decoder now outputs RGBA, which makes multi-read effects up to 25% cheaper on the GPU (neon 16.0 → 12.0 ms).</p></li>
         <li><div class="mhead"><span class="mid">M5</span><h3>Soak &amp; rollout</h3></div>
           <p>One-hour soak with the effect randomizer on: CPU, temperature, throttling, memory growth. README and config updates; mpv kept as a fallback type.</p>
           <p class="done"><b>Done when:</b> an hour runs with no drops, no leaks and no throttling, and the docs match.</p></li>
