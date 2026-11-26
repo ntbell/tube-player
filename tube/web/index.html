@@ -31,11 +31,12 @@
   .addr { color:var(--faint); font-size:.85rem; }
   @media (max-width:600px) { .addr { display:none; } }
   .status { display:inline-flex; align-items:center; gap:.45rem; padding:.2rem .7rem; border-radius:99px; background:var(--raised);
-            font-size:.85rem; font-weight:600; color:var(--mute); max-width:46vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+            font-size:.85rem; font-weight:600; color:var(--mute); flex:0 1 auto; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .status::before { content:""; flex:none; width:.55rem; height:.55rem; border-radius:50%; background:var(--faint); }
   .status.playing { color:var(--ink); } .status.playing::before { background:var(--live); }
   .status.off::before { background:var(--danger); }
-  .power { margin-left:auto; }
+  .power { margin-left:auto; flex:none; white-space:nowrap; }
+  @media (max-width:600px) { .long { display:none; } header { gap:.55rem; } header h1 { font-size:1.3rem; } }
   nav.tabs { display:flex; padding:0 max(.5rem, env(safe-area-inset-right)) 0 max(.5rem, env(safe-area-inset-left)); }
   nav.tabs button { flex:0 0 auto; border:0; border-radius:0; background:none; min-height:44px; padding:.55rem 1rem; font-weight:600;
                     color:var(--mute); border-bottom:3px solid transparent; }
@@ -309,9 +310,10 @@ function renderHeader() {
   const p = $('pill');
   if (st.asleep) { p.textContent = 'Screen off'; p.className = 'status off'; p.title = ''; }
   else if (st.loading_id) { p.textContent = 'Getting YouTube video…'; p.className = 'status'; p.title = ''; }
-  else if (cur) { p.textContent = 'Playing ' + cur.name; p.className = 'status playing'; p.title = cur.name; }
+  else if (cur) { p.replaceChildren(h('span', { class: 'long' }, 'Playing '), cur.name); p.className = 'status playing'; p.title = 'Playing ' + cur.name; }
   else { p.textContent = 'Nothing playing'; p.className = 'status'; p.title = ''; }
-  const b = $('sleepBtn'); b.textContent = st.asleep ? 'Turn screen on' : 'Turn screen off'; b.className = 'power' + (st.asleep ? ' primary' : '');
+  const b = $('sleepBtn'); b.replaceChildren('Turn ', h('span', { class: 'long' }, 'screen '), st.asleep ? 'on' : 'off');
+  b.className = 'power' + (st.asleep ? ' primary' : ''); b.setAttribute('aria-label', st.asleep ? 'Turn the screen on' : 'Turn the screen off');
 }
 $('sleepBtn').addEventListener('click', () => act(api('POST', '/api/power', { state: S.status.asleep ? 'wake' : 'sleep' })));
 
