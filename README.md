@@ -71,7 +71,7 @@ GPU time per frame at 800×600 is 5–14 ms out of a 33 ms budget, and none drop
 ```sh
 sudo apt install -y ffmpeg avahi-daemon python3
 sudo curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp
-sudo chmod a+rx /usr/local/bin/yt-dlp                        # update later: sudo yt-dlp -U
+sudo chmod a+rx /usr/local/bin/yt-dlp                        # pi-usb-extras.sh later moves it to USB
 sudo hostnamectl set-hostname tube                           # reachable as tube.local
 sudo raspi-config nonint do_change_timezone <Region/City>   # your timezone: the schedule uses it
 sudo useradd --system --create-home --home-dir /var/lib/tube tube
@@ -96,7 +96,9 @@ systemd.show_status=false rd.udev.log_level=3`; add `disable_splash=1` to `confi
 `sudo systemctl disable getty@tty1` (no login prompt on the screen; SSH still works).
 
 **Read-only SD card** (last, once everything works): `sudo bash tools/pi-readonly.sh && sudo reboot`. After
-that, changes outside the USB drive vanish on reboot, except deploys (they save themselves to the card).
+that, changes outside the USB drive vanish on reboot, except deploys (they save themselves to the card and
+reboot). Then `sudo bash tools/pi-usb-extras.sh && sudo reboot` moves yt-dlp to the USB drive (it updates
+itself weekly) and keeps the system logs there (at most 50 MB), so both survive reboots.
 
 **Knob:** add `dtoverlay=rotary-encoder,pin_a=17,pin_b=27,relative_axis=1,steps-per-period=2` to
 `/boot/firmware/config.txt` and reboot. Then set the device (`ls /dev/input/by-path/`) and enable it in Settings.
@@ -113,13 +115,14 @@ The deploy keeps the previous version on the Pi as `/opt/tube/tube.prev` and `bi
 
 - **Run locally:** `TUBE_CONFIG=config.dev.json python3 -m tube` serves http://localhost:8080 (password `dev`)
   with a mock player.
-- **Tests:** `python3 tests/smoke.py`, 170 end-to-end checks. On the Pi, run it with `TMPDIR=/var/tmp`, because
-  `/tmp` is a small RAM disk there.
+- **Tests:** `python3 tests/smoke.py`, 170 end-to-end checks (Linux only; about 15 minutes on the Pi). On the
+  Pi, put its scratch files on the USB drive, because `/tmp` and (read-only card) `/var/tmp` live in RAM:
+  `sudo install -d -o $USER /mnt/usb/dev && TMPDIR=/mnt/usb/dev python3 tests/smoke.py`.
 - **Renderer by hand** (stop tube first, it owns the screen):
   - `tube-render --play clip.mp4 --effect vhs` plays one clip with one effect.
   - `--bench 3` times every effect.
   - `--list-modes` lists the screen's modes; `--format nv12|yu12|rgba` picks the decoder output (default rgba).
-- **Logs:** `journalctl -u tube`.
+- **Logs:** `journalctl -u tube` (`-b -1` for the boot before; they're kept on the USB drive).
 - **Diagnostics:** as the tube user, run `python3 -m tube.diagnose /etc/tube/config.json` for fps and drops.
 
 ## Known limits

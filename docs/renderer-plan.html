@@ -108,7 +108,7 @@ a { color: var(--accent); }
     <div class="eyebrow">tube-player · Pi Zero W · renderer rewrite</div>
     <h1>tube-render: a Rust video renderer with live GPU effects</h1>
     <p class="lede">mpv cannot run the 13 knob effects (17 in total) on the Pi Zero's VC4 GPU, and plain playback already costs 85% of the single CPU core. This plan replaces mpv with a small Rust program that decodes in hardware, displays frames with no copies, and draws every effect in one OpenGL ES 2.0 pass. The Python app stays as it is.</p>
-    <div class="meta"><span>Drafted 2026-11-25</span><span>Estimate: 3–5 working days</span><span>Status: M0–M5 done and live</span></div>
+    <div class="meta"><span>Drafted 2026-11-25</span><span>Estimate: 3–5 working days</span><span>Status: M0–M6 done and live (53 effects)</span></div>
   </header>
 
   <nav class="index" aria-label="Index">
@@ -119,7 +119,7 @@ a { color: var(--accent); }
       <li><a href="#interface"><b>Python interface</b><span>mpv-compatible JSON socket, player.py changes</span></a></li>
       <li><a href="#effects"><b>Effects</b><span>17 GLES2 shaders, all precompiled, instant switch</span></a></li>
       <li><a href="#build"><b>Build &amp; deploy</b><span>Windows cross-compile, zig linker, dlopen, scp</span></a></li>
-      <li><a href="#milestones"><b>Milestones</b><span>M0–M5 with exit criteria</span></a></li>
+      <li><a href="#milestones"><b>Milestones</b><span>M0–M5 with exit criteria; M6 old-TV touches and hardening</span></a></li>
       <li><a href="#performance"><b>Performance budget</b><span>CPU, frame time, memory, switch latency targets</span></a></li>
       <li><a href="#risks"><b>Risks &amp; fallbacks</b><span>YUV import, decoder quirks, codecs, screen mode</span></a></li>
       <li><a href="#decisions"><b>Open decisions</b><span>Screen mode, display power, YouTube codec</span></a></li>
@@ -256,6 +256,13 @@ a { color: var(--accent); }
         <li><div class="mhead"><span class="mid">M5</span><h3>Soak &amp; rollout</h3></div>
           <p>One-hour soak with the effect randomizer on: CPU, temperature, throttling, memory growth. README and config updates; mpv kept as a fallback type.</p>
           <p class="done"><b>Done when:</b> an hour runs with no drops, no leaks and no throttling, and the docs match. <span class="pill yes">done 2026-11-26</span> 18 min on Datamosh, then 60 min with Random effects (44 seen) and about 380 clip loads: renderer 12% CPU on average (15% max), whole system 22%; renderer memory flat at 52 MB and the app at 16 MB; 44–49 °C, never throttled or under-voltage. The only drops were at clip starts (about 1 start in 7 lost a frame): while the decoder fills up, a late early frame now delays the clock instead of being dropped. A/B over 40 starts: 4 drops before, 0 after. Logger: <code>tools/soak.py</code>.</p></li>
+        <li><div class="mhead"><span class="mid">M6</span><h3>After rollout: a display piece</h3></div>
+          <p>Work done after M5 to make tube behave like a real old TV and run unattended (2026-11-26).</p>
+          <p class="done"><b>Done:</b> <span class="pill yes">done 2026-11-26</span>
+            <b>Old-TV touches</b> (<code>render/src/screen.rs</code>): switching off squeezes the picture into a fading dot and cuts the HDMI signal (the screen's backlight goes dark); switching on opens it up from a line; static between clips and on knob turns; a green "CH 03" label; a VCR clock for 10 s every five minutes; picture fit (size, width, position, rounded corners) with live sliders. None of it costs anything while it isn't showing.
+            <b>Effects:</b> 8 more in a "Bad reception" group (vertical roll, ghosting, RF interference, weak signal, composite bleed, interlace, phosphor afterglow, picture breathing): 53 in all, every one at 30 fps with 0 drops, 4–12 ms GPU per frame.
+            <b>Unattended:</b> quiet boot (black until the first clip); the SD card is read-only (overlay) with tube's data, logs and yt-dlp on the USB drive; deploys save to the card and reboot; compressed RAM swap; Wi-Fi power saving off; the hardware watchdog was already on.
+            <b>Cleanup:</b> the mpv fallback is gone from the code and the Pi; the renderer takes effects by name.</p></li>
       </ol>
     </section>
 
@@ -286,7 +293,7 @@ a { color: var(--accent); }
           <tr><td>Screen reports no preferred mode (mpv warned about this)</td><td>Explicit <code>display.mode</code> in config (e.g. 800×600@60), else the first mode</td></tr>
           <tr><td>A YouTube download arrives as VP9/AV1 (no hardware decoder)</td><td>Every download is converted to 800×600 H.264 like an upload (decided; M4)</td></tr>
           <tr><td>The renderer crashes</td><td>player.py's watchdog restarts it and restores clip, loops and effect, as it does for mpv today</td></tr>
-          <tr><td>The new path isn't ready or misbehaves</td><td><code>player.type = "mpv"</code> stays available (no effects, as today)</td></tr>
+          <tr><td>The new path isn't ready or misbehaves</td><td>mpv stayed available as a fallback through M5; removed in M6 once tube-render had proven itself</td></tr>
         </tbody>
       </table></div>
       <div class="callout warn"><strong>Biggest unknown</strong><p>How fast VC4 samples an imported YUV dma-buf. M2 measures this before any effect work starts, so a slow path is found on day one, not day four.</p></div>
@@ -296,7 +303,7 @@ a { color: var(--accent); }
       <div class="sec-head"><h2>Open decisions</h2><span class="tag">none block M0–M2</span></div>
       <ul>
         <li><b>Screen mode:</b> the screen offers 23 modes from 640×480 to 1920×1080 and marks none as preferred, so mpv (and tube-render by default) picked 1920×1080: about 4.3× the pixels of an 800×600 clip on every frame. Plan: default to 800×600@60 (matches the clips, no scaling) unless the panel's native resolution turns out to be different. Configurable as <code>--mode</code>.</li>
-        <li><b>Display power:</b> <code>vcgencmd display_power</code> doesn't work under KMS (README item 5). tube-render could switch the screen off itself with the KMS <code>DPMS</code> property, replacing the display commands.</li>
+        <li><b>Display power:</b> <span class="pill yes">decided 2026-11-26</span> <code>vcgencmd display_power</code> doesn't work under KMS, so tube-render switches the display controller off itself (no signal; the screen's backlight goes dark), with an animation (M6).</li>
         <li><b>YouTube codec and size:</b> <span class="pill yes">decided 2026-11-25</span> every clip, upload or download, is converted to 800×600 H.264. YouTube downloads currently skip conversion: they're cached as fetched (854×480 today), and the format string falls back to VP9/AV1 when there's no H.264 version, which the Pi Zero can't hardware-decode. Fix in M4: send each download through the existing conversion queue before it's cached. Cost: one low-priority conversion per video on first play, so it starts later the first time. The renderer still accepts any size at no cost (the quad stretches it).</li>
       </ul>
     </section>
