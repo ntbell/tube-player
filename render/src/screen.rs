@@ -104,6 +104,7 @@ pub struct Screen {
     pub animate_power: bool,
     power: Power,
     static_until: Option<Instant>,
+    static_hold: bool,
     label: Text, // channel number, top right
     clock: Text, // VCR clock, bottom left
     solid: u32,
@@ -188,6 +189,7 @@ impl Screen {
             animate_power: true,
             power: Power::On,
             static_until: None,
+            static_hold: false,
             label,
             clock,
             solid,
@@ -201,6 +203,7 @@ impl Screen {
     /// Starts the power-off animation; false if it's off or there's no picture to animate.
     pub fn start_off(&mut self, picture: bool) -> bool {
         self.static_until = None;
+        self.static_hold = false;
         self.label.until = None;
         self.clock.until = None;
         if self.animate_power && picture {
@@ -244,7 +247,18 @@ impl Screen {
     }
 
     fn static_on(&self, now: Instant) -> bool {
-        self.static_until.is_some_and(|t| now < t)
+        self.static_hold || self.static_until.is_some_and(|t| now < t)
+    }
+
+    /// Static is covering the picture right now.
+    pub fn static_showing(&self) -> bool {
+        self.static_on(Instant::now())
+    }
+
+    /// Keeps the static up (past its time if need be) while the next clip loads, so the old
+    /// picture never freezes on screen; released once the new clip's first frame is up.
+    pub fn hold_static(&mut self, on: bool) {
+        self.static_hold = on;
     }
 
     /// Something is moving on screen even without video (the daemon then redraws on its own).

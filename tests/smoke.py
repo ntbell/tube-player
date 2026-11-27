@@ -321,6 +321,18 @@ try:
     cur = status()["current_id"]
     wait(lambda: status()["current_id"] != cur, "sequential time limit", 5)
     ok(True, "Sequential with a 1 s limit moves on at 1 s (first limit wins)")
+    req("PUT", "/api/playback", {"max_seconds": 2})
+    cur = status()["current_id"]
+    wait(lambda: status()["current_id"] != cur, "2 s limit", 6)
+    cur = status()["current_id"]
+    player.fire_start()  # immediately after the change: nothing should differ yet
+    time.sleep(1.0)
+    player.fire_start()  # the picture came up late (static + loading): the 2 s count from now
+    t_fire = time.monotonic()
+    time.sleep(1.4)  # past the original deadline (<= 2 s after the change), before the new one
+    ok(status()["current_id"] == cur and time.monotonic() - t_fire < 2.0,
+       "the time limit counts from when the picture appears")
+    wait(lambda: status()["current_id"] != cur, "limit after video-start", 6)
     req("PUT", "/api/playback", {"loops": 0, "max_seconds": None})
     cur = status()["current_id"]
     time.sleep(1.5)

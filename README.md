@@ -121,7 +121,7 @@ The deploy keeps the previous version on the Pi as `/opt/tube/tube.prev` and `bi
 
 - **Run locally:** `TUBE_CONFIG=config.dev.json python3 -m tube` serves http://localhost:8080 (password `dev`)
   with a mock player.
-- **Tests:** `python3 tests/smoke.py`, 191 end-to-end checks (Linux only; about 15 minutes on the Pi). On the
+- **Tests:** `python3 tests/smoke.py`, 192 end-to-end checks (Linux only; about 15 minutes on the Pi). On the
   Pi, put its scratch files on the USB drive, because `/tmp` and (read-only card) `/var/tmp` live in RAM:
   `sudo install -d -o $USER /mnt/usb/dev && TMPDIR=/mnt/usb/dev python3 tests/smoke.py`.
 - **Renderer by hand** (stop tube first, it owns the screen):

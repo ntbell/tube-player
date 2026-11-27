@@ -40,6 +40,7 @@ class Controller:
         self.effects = EffectEngine(store, lambda: (self.asleep, self.store.state()["current_id"]),
                                     self._apply_effect)
         player.on_end = self._on_end
+        player.on_start = self._on_video_start
         library.on_ready = self.on_clip_ready
         library.on_before_remove = self.handle_removal
 
@@ -203,6 +204,15 @@ class Controller:
             if self.store.state()["playback"]["mode"] == "one" or self._force_loop:
                 return
         self.advance()
+
+    def _on_video_start(self):
+        """The clip's picture is up (after the static and loading): its play time counts from now,
+        so short time limits (down to 1 s) aren't eaten by the channel change."""
+        with self.lock:
+            if self.asleep or self._playing_gen != self._gen:
+                return
+            _, max_seconds = self._limits()
+            self._arm_timer(self._gen, max_seconds)
 
     def _on_end(self, reason):
         """The player reports the clip finished its last loop (or couldn't be played)."""

@@ -76,6 +76,7 @@ class MockPlayer:
         self.effect = None
         self.loops = None
         self.on_end = None  # callback(reason): "eof" or "error"
+        self.on_start = None  # callback(): the clip's first frame is on screen
 
     def play(self, path, loops=None):
         self.file = path
@@ -89,6 +90,10 @@ class MockPlayer:
     def fire_end(self, reason="eof"):
         if self.on_end:
             self.on_end(reason)
+
+    def fire_start(self):
+        if self.on_start:
+            self.on_start()
 
     def stop(self):
         self.file = None
@@ -140,6 +145,7 @@ class TubePlayer:
         self._off = False
         self._closing = False
         self.on_end = None  # callback(reason): "eof" or "error"
+        self.on_start = None  # callback(): the clip's first frame is on screen
         self._start()
         threading.Thread(target=self._watch, daemon=True, name="player-watch").start()
         threading.Thread(target=self._events, daemon=True, name="player-events").start()
@@ -202,6 +208,10 @@ class TubePlayer:
                             cb = self.on_end
                             if cb:
                                 cb(msg["reason"])
+                        elif msg.get("event") == "video-start":
+                            cb = self.on_start
+                            if cb:
+                                cb()
             except Exception as e:
                 log.debug("player event listener: %s", e)
             finally:

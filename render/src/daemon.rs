@@ -19,7 +19,10 @@ use std::io::{ErrorKind, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// Static and other overlays with nothing else drawing redraw at about 30 fps.
+const OVERLAY_FRAME: Duration = Duration::from_millis(33);
 
 use serde_json::{json, Value};
 
@@ -62,6 +65,11 @@ struct State {
     playback: Option<Playback>,
     warmed: bool,
     dropped_before: u64,
+    /// The current clip's first frame is up ("video-start" sent).
+    started: bool,
+    last_present: Instant,
+    /// For the log line once the clip is up: path, when its open began, open time in ms.
+    load_info: Option<(String, Instant, u128)>,
 }
 
 pub fn run(d: &mut Display, o: &DaemonOptions) -> Result<(), String> {
@@ -80,6 +88,9 @@ pub fn run(d: &mut Display, o: &DaemonOptions) -> Result<(), String> {
         playback: None,
         warmed: false,
         dropped_before: 0,
+        started: false,
+        last_present: Instant::now(),
+        load_info: None,
     };
     let mut clients: Vec<Client> = Vec::new();
 
@@ -134,7 +145,16 @@ pub fn run(d: &mut Display, o: &DaemonOptions) -> Result<(), String> {
 
         // A clip requested above (already answered).
         if let Some(path) = st.load.take() {
-            let t = std::time::Instant::now();
+            st.started = false;
+            if scr.static_showing() {
+                // Channel change: static goes up now, before the (blocking) open, and stays up
+                // until the new clip's first frame is ready.
+                scr.hold_static(true);
+                scr.frame(&mut fx, st.effect, None);
+                d.present()?;
+                st.last_present = Instant::now();
+            }
+            let t = Instant::now();
             match Playback::open(d, &path, o.cap_fourcc, st.loops) {
                 Ok(pb) => {
                     let opened = t.elapsed();
@@ -142,15 +162,12 @@ pub fn run(d: &mut Display, o: &DaemonOptions) -> Result<(), String> {
                         fx.warm_up(pb.first_texture());
                         st.warmed = true;
                     }
-                    eprintln!(
-                        "tube-render: playing {path} (opened in {} ms, ready in {} ms)",
-                        opened.as_millis(),
-                        t.elapsed().as_millis()
-                    );
+                    st.load_info = Some((path, t, opened.as_millis()));
                     st.playback = Some(pb);
                 }
                 Err(e) => {
                     eprintln!("tube-render: can't play {path}: {e}");
+                    scr.hold_static(false);
                     black(d, &mut fx)?;
                     events.push(json!({"event": "end-file", "reason": "error", "file_error": e}));
                 }
@@ -160,7 +177,23 @@ pub fn run(d: &mut Display, o: &DaemonOptions) -> Result<(), String> {
         // Playback.
         let mut wait = Duration::from_millis(1000);
         if let Some(pb) = st.playback.as_mut() {
-            match pb.step(d, &mut scr, &mut fx, st.effect) {
+            let shown_before = pb.shown;
+            let r = pb.step(d, &mut scr, &mut fx, st.effect);
+            if pb.shown != shown_before {
+                st.last_present = Instant::now();
+                if !st.started {
+                    st.started = true;
+                    scr.hold_static(false);
+                    events.push(json!({"event": "video-start"}));
+                    if let Some((path, t, opened)) = st.load_info.take() {
+                        eprintln!(
+                            "tube-render: playing {path} (opened in {opened} ms, first frame in {} ms)",
+                            t.elapsed().as_millis()
+                        );
+                    }
+                }
+            }
+            match r {
                 Ok(Step::Wait(w)) => wait = w,
                 Ok(Step::Ended) => {
                     st.dropped_before += pb.dropped;
@@ -172,6 +205,7 @@ pub fn run(d: &mut Display, o: &DaemonOptions) -> Result<(), String> {
                     eprintln!("tube-render: playback failed: {e}");
                     st.dropped_before += pb.dropped;
                     st.playback = None;
+                    scr.hold_static(false);
                     black(d, &mut fx)?;
                     events.push(json!({"event": "end-file", "reason": "error"}));
                     wait = Duration::ZERO;
@@ -180,11 +214,18 @@ pub fn run(d: &mut Display, o: &DaemonOptions) -> Result<(), String> {
         }
         if scr.off_done() {
             screen_off(&mut st, d, &mut scr, &mut fx)?;
-        } else if st.playback.is_none() && scr.busy() {
-            // Static, a label or the power-off animation with no video under it: redraw at 30 fps.
+        } else if scr.busy()
+            && (st.playback.is_none() || (scr.static_showing() && st.last_present.elapsed() >= OVERLAY_FRAME))
+        {
+            // Static, a label or the power-off animation with no video under it, or static while
+            // the next clip is still opening/decoding: redraw at 30 fps.
             scr.frame(&mut fx, st.effect, None);
             d.present()?;
-            wait = wait.min(Duration::from_millis(33));
+            st.last_present = Instant::now();
+            wait = wait.min(OVERLAY_FRAME);
+        }
+        if scr.static_showing() {
+            wait = wait.min(OVERLAY_FRAME.saturating_sub(st.last_present.elapsed()));
         }
 
         for ev in &events {
@@ -274,6 +315,7 @@ fn handle(
             if let Some(old) = st.playback.take() {
                 st.dropped_before += old.dropped;
             }
+            scr.hold_static(false);
             black(d, fx)?;
             Ok(Value::Null)
         }
