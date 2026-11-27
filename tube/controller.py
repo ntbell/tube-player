@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import logging
 import os
 import random
@@ -10,6 +11,7 @@ from datetime import datetime
 
 from . import youtube
 from .effects import KNOB_EFFECTS, EffectEngine
+from .store import DEFAULT_STATE
 from .util import TubeError
 
 log = logging.getLogger("tube.controller")
@@ -405,13 +407,24 @@ class Controller:
                 return
             self.asleep = False
             self._last_played = None
+            self._reset_modes()
         self._display("on_command")
         try:
             self.player.set_power(True)
         except Exception as e:
             log.warning("switching the screen on failed: %s", e)
-        self.effects.kick()
+        self.effects.kick(reroll=True)
         self._schedule(float(self.cfg["screen"]["wake_delay_s"]))
+
+    def _reset_modes(self):
+        """Every switch-on starts fresh: clips and effects go back to their default modes and timings
+        (Sequential clips with no limits; Random effects every 2-20 s). The chosen effect, the knob
+        position, clips and settings are kept."""
+        d = DEFAULT_STATE
+        eff = dict(self.store.state()["effect"], mode=d["effect"]["mode"])
+        self.store.set_state(playback=copy.deepcopy(d["playback"]), randomizer=copy.deepcopy(d["randomizer"]),
+                             effect=eff)
+        self._force_loop = False
 
     # ---- status --------------------------------------------------------
     def status(self) -> dict:

@@ -40,6 +40,7 @@ ROUTES = [
     ("POST", r"^/api/clips/([0-9a-f]+)/play$", "clip_play"),
     ("GET", r"^/api/clips/([0-9a-f]+)/thumb$", "clip_thumb"),
     ("PUT", r"^/api/clips/selection$", "clips_selection"),
+    ("GET", r"^/api/playback$", "playback_get"),
     ("PUT", r"^/api/playback$", "playback_put"),
     ("POST", r"^/api/playback/skip$", "playback_skip"),
     ("GET", r"^/api/schedule$", "schedule_get"),
@@ -312,6 +313,9 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"ok": True})
 
     # ---- playback / schedule / settings ---------------------------------
+    def h_playback_get(self):
+        self._json({"playback": self.app.store.state()["playback"]})
+
     def h_playback_put(self):
         self._json({"playback": self.app.controller.set_playback(self._body())})
 

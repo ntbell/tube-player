@@ -469,6 +469,9 @@ try:
     ok(diagnose.run({"player": {"socket": sock_path}, "data_dir": os.path.join(tmp, "data")}, out=lambda *_: None, settle=0.01) in (0, 2), "diagnose is safe to run without --force")
 
     print("sleep / wake")
+    req("PUT", "/api/playback", {"mode": "random", "loops": 3, "max_seconds": 30})
+    req("PUT", "/api/effects", {"mode": "sequential", "randomizer": {"duration": {"mode": "fixed", "fixed": 7}}})
+    ok(Store(store.path).state()["effect"]["mode"] == "sequential", "Sequential effects survive a restart (reloaded from disk)")
     req("POST", "/api/power", {"state": "sleep"})
     ok(status()["asleep"], "sleep")
     ok(player.calls[-1] == ("power", False) or ("power", False) in player.calls[-3:], "sleep switches the screen's signal off")
@@ -479,6 +482,13 @@ try:
     req("POST", "/api/knob/next"); time.sleep(0.3)
     s = req("GET", "/api/effects")[1]
     ok(not status()["asleep"] and s["knob_pos"] == before, "knob turn wakes without changing the effect")
+    pb = req("GET", "/api/playback")[1]["playback"]
+    ok(pb.get("mode") == "sequential" and pb.get("loops") == 0 and pb.get("max_seconds") is None,
+       "switching on resets clips to Sequential with no limits: " + str(pb))
+    ok(s["mode"] == "random" and s["randomizer"]["duration"]["mode"] == "range"
+       and (s["randomizer"]["duration"]["min"], s["randomizer"]["duration"]["max"]) == (2, 20),
+       "...and effects to Random every 2-20 s")
+    ok(s["effect_id"] == "bw", "...keeping the chosen effect and knob position")
     ok(("power", True) in player.calls[n:], "waking switches the signal back on")
     wait(lambda: player.file is not None, "playback resumes on wake")
     ok(time.time() - t_wake >= cfg["screen"]["wake_delay_s"] - 0.1, "the picture waits for the screen to find the signal")

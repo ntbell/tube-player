@@ -9,7 +9,7 @@ DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
 DEFAULT_STATE = {
     "current_id": None,
-    "effect": {"mode": "random", "effect_id": "none"},          # mode: fixed ("One effect") | random
+    "effect": {"mode": "random", "effect_id": "none"},          # mode: fixed ("One") | sequential | random
     "randomizer": {"duration": {"mode": "range", "fixed": 10, "min": 2, "max": 20}},
     "playback": {"mode": "sequential", "loops": 0, "max_seconds": None},  # sequential | random | one
     "knob_pos": 0,
@@ -35,7 +35,7 @@ class Store:
                 else:
                     self.data["state"][k] = st.get(k, v)
             eff = self.data["state"]["effect"]
-            if eff.get("mode") not in ("fixed", "random"):  # older "none" mode is now the None effect
+            if eff.get("mode") not in ("fixed", "sequential", "random"):  # older "none" mode is now the None effect
                 eff["mode"], eff["effect_id"] = "fixed", "none"
             self.data["state"]["randomizer"].pop("clip_ids", None)
 

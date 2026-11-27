@@ -25,6 +25,9 @@ Works on phones (Safari, Chrome) and desktops. Dark theme, no web fonts or image
   - *One* repeats the current clip.
   - *Repeats* and *Time limit* decide when to move on: whichever comes first.
 - **Effects:** *One*, *Sequential* (list order) or *Random* (default, every 2–20 s). "None" counts as an effect.
+- **Every switch-on starts fresh:** when the screen turns on (by schedule, button or knob), clips go back to
+  *Sequential* with no limits and effects to *Random* every 2–20 s. The chosen effect, knob position, clips,
+  schedule and settings are kept.
 - **YouTube:** downloaded (≤480p) and converted the first time it plays, which takes about 3× the clip's length on a
   Zero. After that it plays from the cache: 5 GB on the first drive, oldest removed first.
 - **Storage:** new clips go on the first drive with room (USB, then SD), keeping each drive's reserve free.
@@ -115,7 +118,7 @@ The deploy keeps the previous version on the Pi as `/opt/tube/tube.prev` and `bi
 
 - **Run locally:** `TUBE_CONFIG=config.dev.json python3 -m tube` serves http://localhost:8080 (password `dev`)
   with a mock player.
-- **Tests:** `python3 tests/smoke.py`, 170 end-to-end checks (Linux only; about 15 minutes on the Pi). On the
+- **Tests:** `python3 tests/smoke.py`, 174 end-to-end checks (Linux only; about 15 minutes on the Pi). On the
   Pi, put its scratch files on the USB drive, because `/tmp` and (read-only card) `/var/tmp` live in RAM:
   `sudo install -d -o $USER /mnt/usb/dev && TMPDIR=/mnt/usb/dev python3 tests/smoke.py`.
 - **Renderer by hand** (stop tube first, it owns the screen):
