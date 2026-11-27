@@ -106,17 +106,25 @@ impl VideoTextures {
         self.textures[i]
     }
 
+    /// Frees the textures and images now (before the decoder replaces the buffers behind them).
+    pub fn release(&mut self) {
+        unsafe {
+            if !self.textures.is_empty() {
+                (self.gl.glDeleteTextures)(self.textures.len() as i32, self.textures.as_ptr());
+            }
+            for &img in &self.images {
+                (self.destroy_image)(self.dpy, img);
+            }
+        }
+        self.textures.clear();
+        self.images.clear();
+    }
 }
 
 impl Drop for VideoTextures {
     /// Frees the per-clip textures and images (the player runs for days, loading a clip a minute).
     fn drop(&mut self) {
-        unsafe {
-            (self.gl.glDeleteTextures)(self.textures.len() as i32, self.textures.as_ptr());
-            for &img in &self.images {
-                (self.destroy_image)(self.dpy, img);
-            }
-        }
+        self.release();
     }
 }
 

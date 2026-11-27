@@ -565,6 +565,17 @@ try:
     ok(player.file.startswith(os.path.join(tmp, "usb", "cache")), "cache lives on the first available drive")
     ok(req("GET", "/api/storage")[1]["cache"]["cap"] <= 5 * 1024 ** 3, "cache capped at 5 GB")
 
+    print("a copied clip that won't play gets converted")
+    s, j = upload(ready_mp4)
+    rid = j.get("clip_id") if s == 201 else None
+    wait(lambda: any(c["id"] == rid and c["status"] == "ready" for c in clips()), "ready clip copied")
+    ok(store.get(rid).get("copied") is True, "an 800x600 upload is copied")
+    ok(library.reconvert(rid) and store.get(rid)["status"] == "queued", "a failed copy is queued for converting")
+    wait(lambda: any(c["id"] == rid and c["status"] == "ready" for c in clips()), "reconverted", timeout=300)
+    ok(store.get(rid).get("copied") is False and os.path.exists(library.clip_path(store.get(rid))), "...and converted, not copied")
+    ok(not library.reconvert(rid), "...only once, so a bad file can't loop")
+    req("DELETE", "/api/clips/" + rid)
+
     print("cancel")
     for i in range(3):
         shutil.copy(big, os.path.join(tmp, f"long{i}.mp4"))
@@ -576,6 +587,8 @@ try:
     wait(lambda: any(c["status"] == "processing" for c in clips()), "one clip converting")
     states = sorted(c["status"] for c in clips() if c["name"].startswith("long"))
     ok(states == ["processing", "queued", "queued"], "only one conversion runs at a time: " + str(states))
+    wait(lambda: any((c.get("progress") or {}).get("copy") is False for c in clips()), "the panel is told a 720p clip is being converted, not copied")
+    ok(all((c.get("progress") or {}).get("copy") is None for c in clips() if c["status"] == "queued"), "waiting clips aren't labelled yet")
     waiting = next(c for c in clips() if c["status"] == "queued")
     ok(req("DELETE", "/api/clips/" + waiting["id"])[0] == 200 and all(c["id"] != waiting["id"] for c in clips()), "cancel a waiting clip")
     ok(req("DELETE", "/api/jobs")[1]["canceled"] >= 1, "cancel all")

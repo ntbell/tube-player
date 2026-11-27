@@ -22,6 +22,10 @@ const MEMORY_MMAP: u32 = 1;
 const FIELD_NONE: u32 = 1;
 const CID_MIN_BUFFERS_FOR_CAPTURE: u32 = 0x0098_0927;
 const BUF_FLAG_ERROR: u32 = 0x40;
+const BUF_FLAG_LAST: u32 = 0x0010_0000;
+const EPIPE: i32 = 32;
+/// Upper limit on frame buffers (RGBA 800x608 is ~1.9 MB each; the Zero has 256 MB of CMA).
+const MAX_CAPTURE: u32 = 24;
 const O_NONBLOCK: c_int = 0o4000;
 const O_CLOEXEC: u32 = 0o2_000_000;
 
@@ -127,6 +131,7 @@ const fn ioc(dir: u32, nr: u32, size: usize) -> c_ulong {
 }
 const W: u32 = 1;
 const RW: u32 = 3;
+const G_FMT: c_ulong = ioc(RW, 4, std::mem::size_of::<Format>());
 const S_FMT: c_ulong = ioc(RW, 5, std::mem::size_of::<Format>());
 const REQBUFS: c_ulong = ioc(RW, 8, std::mem::size_of::<RequestBuffers>());
 const QUERYBUF: c_ulong = ioc(RW, 9, std::mem::size_of::<Buffer>());
@@ -197,6 +202,9 @@ pub struct Decoder {
     out_maps: Vec<(*mut u8, usize)>,
     out_free: Vec<u32>,
     pub layout: CaptureLayout,
+    /// The decoder has read the stream's headers and wants its frame buffers set up again
+    /// (typically more of them, for streams that don't say how few frames they need).
+    pub changed: bool,
 }
 
 impl Decoder {
@@ -246,11 +254,7 @@ impl Decoder {
             return Err(format!("decoder can't output {:?}", std::str::from_utf8(&cap_fourcc.to_le_bytes())));
         }
         let (coded_height, bytesperline) = (p.height, p.plane_fmt[0].bytesperline);
-
-        let mut ctrl = Control { id: CID_MIN_BUFFERS_FOR_CAPTURE, value: 0 };
-        let min = if xioctl(fd, G_CTRL, &mut ctrl).is_ok() { ctrl.value.max(1) as u32 } else { 4 };
-        // Extra buffers: one on screen, one being drawn, a couple decoded ahead.
-        let dmabufs = alloc_capture(fd, min + 4)?;
+        let dmabufs = alloc_capture(fd, capture_count(fd))?;
 
         let mut t = OUTPUT as c_int;
         xioctl(fd, STREAMON, &mut t).map_err(|e| err("STREAMON (input)", e))?;
@@ -260,13 +264,56 @@ impl Decoder {
             out_maps,
             out_free,
             layout: CaptureLayout { fourcc: cap_fourcc, coded_height, bytesperline, dmabufs },
+            changed: false,
         };
-        for i in 0..d.layout.dmabufs.len() as u32 {
-            d.queue_frame(i)?;
+        d.start_capture()?;
+        Ok(d)
+    }
+
+    fn start_capture(&mut self) -> Result<(), String> {
+        for i in 0..self.layout.dmabufs.len() as u32 {
+            self.queue_frame(i)?;
         }
         let mut t = CAPTURE as c_int;
-        xioctl(fd, STREAMON, &mut t).map_err(|e| err("STREAMON (frames)", e))?;
-        Ok(d)
+        xioctl(self.fd, STREAMON, &mut t).map_err(|e| err("STREAMON (frames)", e))
+    }
+
+    /// Sets the frame buffers up again after `changed` (V4L2 "dynamic resolution change"): stops the
+    /// frame side, frees its buffers, reads the format and buffer count the stream needs, and restarts.
+    /// Queued bitstream is kept. Every texture made from the old buffers must be gone first.
+    pub fn reconfigure(&mut self) -> Result<(), String> {
+        let fd = self.fd;
+        let mut t = CAPTURE as c_int;
+        xioctl(fd, STREAMOFF, &mut t).map_err(|e| err("STREAMOFF (frames)", e))?;
+        for &b in &self.layout.dmabufs {
+            unsafe { close(b) };
+        }
+        self.layout.dmabufs.clear();
+        let mut rb = RequestBuffers { count: 0, type_: CAPTURE, memory: MEMORY_MMAP, capabilities: 0, flags: 0, reserved: [0; 3] };
+        xioctl(fd, REQBUFS, &mut rb).map_err(|e| err("REQBUFS 0 (frames)", e))?;
+
+        let mut f: Format = zeroed();
+        f.type_ = CAPTURE;
+        xioctl(fd, G_FMT, &mut f).map_err(|e| err("G_FMT (frames)", e))?;
+        unsafe {
+            // The format resets to the decoder's default for the new stream: ask for ours again.
+            let mut p = f.fmt.pix_mp;
+            p.pixelformat = self.layout.fourcc;
+            p.num_planes = 1;
+            p.plane_fmt[0].bytesperline = 0;
+            p.plane_fmt[0].sizeimage = 0;
+            f.fmt.pix_mp = p;
+        }
+        xioctl(fd, S_FMT, &mut f).map_err(|e| err("S_FMT (frames, after a stream change)", e))?;
+        let p = unsafe { f.fmt.pix_mp };
+        if p.pixelformat != self.layout.fourcc {
+            return Err("decoder changed its frame format mid-clip".into());
+        }
+        self.layout.coded_height = p.height;
+        self.layout.bytesperline = p.plane_fmt[0].bytesperline;
+        self.layout.dmabufs = alloc_capture(fd, capture_count(fd))?;
+        self.changed = false;
+        self.start_capture()
     }
 
     pub fn fd(&self) -> RawFd {
@@ -309,6 +356,11 @@ impl Decoder {
             let mut b = blank_buffer(CAPTURE, 0, &mut plane);
             match xioctl(self.fd, DQBUF, &mut b) {
                 Ok(()) => {
+                    if b.flags & BUF_FLAG_LAST != 0 && plane.bytesused == 0 {
+                        // End of the old buffer set: the decoder wants new buffers.
+                        self.changed = true;
+                        return Ok(None);
+                    }
                     if b.flags & BUF_FLAG_ERROR != 0 || plane.bytesused == 0 {
                         self.queue_frame(b.index)?;
                         continue;
@@ -317,6 +369,10 @@ impl Decoder {
                     return Ok(Some(Frame { index: b.index, ts_us }));
                 }
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(None),
+                Err(e) if e.raw_os_error() == Some(EPIPE) => {
+                    self.changed = true;
+                    return Ok(None);
+                }
                 Err(e) => return Err(err("DQBUF (frames)", e)),
             }
         }
@@ -365,6 +421,13 @@ fn alloc_output(fd: RawFd, count: u32) -> Result<Vec<(*mut u8, usize)>, String> 
         maps.push((p as *mut u8, len));
     }
     Ok(maps)
+}
+
+/// The decoder's minimum plus spares: one on screen, one being drawn, a couple decoded ahead.
+fn capture_count(fd: RawFd) -> u32 {
+    let mut ctrl = Control { id: CID_MIN_BUFFERS_FOR_CAPTURE, value: 0 };
+    let min = if xioctl(fd, G_CTRL, &mut ctrl).is_ok() { ctrl.value.max(1) as u32 } else { 4 };
+    (min + 4).min(MAX_CAPTURE)
 }
 
 fn alloc_capture(fd: RawFd, count: u32) -> Result<Vec<RawFd>, String> {

@@ -227,7 +227,7 @@
           <input type="url" id="ytUrl" placeholder="Paste a YouTube link" aria-label="YouTube link" style="flex:1;min-width:0" required>
           <button class="primary" id="ytBtn">Add</button>
         </form>
-        <p class="mute small help">Everything is converted on the Pi to fit the screen (800×600). A YouTube video downloads and converts the first time it plays, so it starts after a few minutes; after that it plays straight away.</p>
+        <p class="mute small help">Everything is converted on the Pi to fit the screen (800×600); files that are already 800×600 H.264 are just copied, which takes seconds. A YouTube video downloads and converts the first time it plays, so it starts after a few minutes; after that it plays straight away.</p>
       </section>
       <section class="card" id="storage"></section>
     </aside>
@@ -334,20 +334,22 @@ function renderClips() {
   S.clips.forEach((c, i) => {
     const cur = S.status.current_id === c.id;
     const busy = c.status === 'queued' || c.status === 'processing';
+    const pr = c.progress;
+    const running = pr && pr.state === 'running';
+    const doing = running && pr.copy === true ? 'Copying…' : running && pr.copy === false ? 'Converting…' : running ? 'Checking…' : 'Waiting…';
     const thumb = h('button', { class: 'thumb', 'aria-label': 'Play ' + c.name + ' now', disabled: !c.available, onclick: () => act(api('POST', '/api/clips/' + c.id + '/play')) },
-      c.thumb ? h('img', { src: c.thumb, alt: '', loading: 'lazy', decoding: 'async' }) : h('div', { class: 'ph' }, busy ? 'Converting…' : c.status === 'failed' ? 'Couldn’t convert' : 'No preview'),
+      c.thumb ? h('img', { src: c.thumb, alt: '', loading: 'lazy', decoding: 'async' }) : h('div', { class: 'ph' }, busy ? doing : c.status === 'failed' ? 'Couldn’t convert' : 'No preview'),
       c.type === 'youtube' ? h('span', { class: 'tag yt' }, 'YouTube') : null,
       cur ? h('span', { class: 'tag now' }, S.status.loading_id === c.id ? 'Getting video…' : 'On screen') : null);
     const box = h('input', { type: 'checkbox', checked: !!c.selected, 'aria-label': 'Include ' + c.name + ' in the rotation' });
     box.addEventListener('change', () => { setSelected([c.id], box.checked); act(api('PATCH', '/api/clips/' + c.id, { selected: box.checked })); });
-    const pr = c.progress;
     const stored = c.size != null ? fmtBytes(c.size) + (c.root ? ' on ' + c.root : '') : '';
     const info = [fmtDur(c.duration), c.type === 'youtube' && !c.cached ? 'downloads when first played' : stored].filter(Boolean).join(' · ');
     ul.append(h('li', { class: 'clip' + (cur ? ' current' : '') + (c.selected ? '' : ' off') },
       h('div', { class: 'thumbwrap' }, thumb, h('label', { class: 'check', title: 'In the rotation' }, box)),
       h('div', { class: 'name' }, c.name),
       busy ? h('div', {}, h('div', { class: 'bar' }, h('div', { style: 'width:' + Math.round(((pr && pr.progress) || 0) * 100) + '%' })),
-                 h('div', { class: 'info' }, pr && pr.state === 'running' ? 'Converting… ' + Math.round(pr.progress * 100) + '%' : 'Waiting its turn to convert')) : h('div', { class: 'info' }, info),
+                 h('div', { class: 'info' }, running ? doing + ' ' + Math.round(pr.progress * 100) + '%' : 'Waiting its turn')) : h('div', { class: 'info' }, info),
       c.status === 'failed' ? h('div', { class: 'err info' }, c.error) : null,
       S.status.error && S.status.error.clip_id === c.id ? h('div', { class: 'err info' }, S.status.error.message) : null,
       h('div', { class: 'acts' },
@@ -375,7 +377,7 @@ function renderUploads() {
     r.state === 'uploading' ? h('div', { class: 'bar' }, h('div', { style: 'width:' + Math.round(r.pct * 100) + '%' })) : null,
     h('div', { class: r.state === 'error' ? 'err' : 'mute' },
       { waiting: 'Waiting…', checking: 'Checking there’s room…', uploading: 'Uploading… ' + Math.round(r.pct * 100) + '%',
-        done: 'Uploaded. It’s converting in your clips now.', canceled: 'Canceled', error: r.msg }[r.state],
+        done: 'Uploaded. It’s getting ready in your clips now.', canceled: 'Canceled', error: r.msg }[r.state],
       r.state === 'error' || r.state === 'canceled' ? [' ', h('button', { class: 'quiet', onclick: () => { rows.splice(rows.indexOf(r), 1); renderUploads(); } }, 'Dismiss')] : null))));
   const anyBusy = rows.some((r) => ['waiting', 'checking', 'uploading'].includes(r.state)) || S.clips.some((c) => c.status === 'queued' || c.status === 'processing');
   $('cancelAll').hidden = !anyBusy;

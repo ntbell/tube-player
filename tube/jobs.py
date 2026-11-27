@@ -17,11 +17,13 @@ class Job:
         self.reservation = reservation
         self.state = "waiting"  # waiting | running
         self.progress = 0.0
+        self.copy = None  # True once it's known the file only needs copying, False if it's converted
+        self.no_copy = False  # always convert (a copied clip that wouldn't play)
         self.cancel = threading.Event()
 
     def public(self) -> dict:
         return {"id": self.id, "clip_id": self.clip_id, "state": self.state,
-                "progress": round(self.progress, 3)}
+                "progress": round(self.progress, 3), "copy": self.copy}
 
 
 class JobQueue:

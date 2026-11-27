@@ -79,11 +79,12 @@ def can_copy(info: dict, t: dict) -> bool:
             and (info.get("bit_rate") or 0) <= _COPY_MAX_BITRATE)
 
 
-def convert(src: str, dst_tmp: str, info: dict, cfg: dict, progress, cancel: threading.Event) -> bool:
+def convert(src: str, dst_tmp: str, info: dict, cfg: dict, progress, cancel: threading.Event,
+            allow_copy: bool = True) -> bool:
     """Makes the playable file: copies the video when it's already in the screen format (seconds,
     no quality loss), otherwise re-encodes. Returns True if it copied."""
     t = cfg["transcode"]
-    if can_copy(info, t):
+    if allow_copy and can_copy(info, t):
         try:
             _run_ffmpeg(t, ["-i", src, "-map", "0:v:0", "-c", "copy", "-an", "-sn", "-dn",
                             "-movflags", "+faststart", "-f", "mp4", dst_tmp], info, progress, cancel)

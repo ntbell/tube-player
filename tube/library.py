@@ -223,9 +223,13 @@ class Library:
         try:
             self.store.update(clip["id"], status="processing")
             info = media.probe(job.src, self.cfg)
-            if media.convert(job.src, tmp, info, self.cfg, lambda p: setattr(job, "progress", p), job.cancel):
+            job.copy = not job.no_copy and media.can_copy(info, self.cfg["transcode"])
+            copied = media.convert(job.src, tmp, info, self.cfg, lambda p: setattr(job, "progress", p), job.cancel,
+                                   allow_copy=not job.no_copy)
+            if copied:
                 log.info("%s is already in the screen format: copied, not converted", clip["name"])
             os.replace(tmp, dst)
+            self.store.update(clip["id"], copied=copied)
             try:
                 media.make_thumbnail(dst, self.thumb_path(clip["id"]), info["duration"], self.cfg)
             except TubeError as e:
@@ -247,6 +251,29 @@ class Library:
             self._finish(job)
         if ready and self.on_ready:
             self.on_ready(self.store.get(clip["id"]))
+
+    def reconvert(self, clip_id: str) -> bool:
+        """A clip that was copied (not converted) failed to play: convert it properly. Only once per
+        clip (the converted file isn't marked copied), so a bad file can't loop."""
+        clip = self.store.get(clip_id)
+        if not clip or clip.get("type", "file") != "file" or not clip.get("copied") or clip.get("status") != "ready":
+            return False
+        root = self.storage.by_name(clip.get("root", ""))
+        src = self.clip_path(clip)
+        if not root or not src or not os.path.exists(src):
+            return False
+        incoming = os.path.join(root.incoming_dir, clip_id + ".upload")
+        try:
+            os.replace(src, incoming)  # same drive: instant
+        except OSError as e:
+            log.warning("couldn't queue %s for conversion: %s", clip["name"], e)
+            return False
+        log.warning("%s was copied but didn't play: converting it now", clip["name"])
+        self.store.update(clip_id, status="queued", copied=False, error=None)
+        job = Job(clip_id, incoming, None)
+        job.no_copy = True
+        self.jobs.submit(job)
+        return True
 
     def _finish(self, job: Job):
         self._remove(job.src)

@@ -213,9 +213,11 @@ class Controller:
             looping_forever = self.store.state()["playback"]["mode"] == "one" or self._force_loop
         if reason == "error":
             cur = self.store.get(self.store.state()["current_id"] or "")
+            fixing = bool(cur) and self.library.reconvert(cur["id"])
             with self.lock:
                 self.error = {"clip_id": cur["id"] if cur else None,
-                              "message": "This clip couldn't be decoded. Skipping it."}
+                              "message": "This clip didn't play as copied, so it's being converted now."
+                              if fixing else "This clip couldn't be decoded. Skipping it."}
             if len(self._eligible_ids()) > 1:
                 t = threading.Timer(2.0, lambda: self._gen == gen and self.advance())
                 t.daemon = True

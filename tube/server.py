@@ -207,15 +207,17 @@ class Handler(BaseHTTPRequestHandler):
     def h_state(self):
         """Everything the panel polls, in one request (cheaper for the Pi than several)."""
         a = self.app
-        progress = {j["clip_id"]: {"state": j["state"], "progress": j["progress"]}
-                    for j in a.library.jobs.active()}
+        progress = self._progress()
         self._json({"status": a.controller.status(),
                     "clips": [a.library.public_clip(c, progress) for c in a.store.clips()]})
 
     def h_clips(self):
-        progress = {j["clip_id"]: {"state": j["state"], "progress": j["progress"]}
-                    for j in self.app.library.jobs.active()}
+        progress = self._progress()
         self._json({"clips": [self.app.library.public_clip(c, progress) for c in self.app.store.clips()]})
+
+    def _progress(self) -> dict:
+        return {j["clip_id"]: {"state": j["state"], "progress": j["progress"], "copy": j["copy"]}
+                for j in self.app.library.jobs.active()}
 
     def h_storage(self):
         a = self.app

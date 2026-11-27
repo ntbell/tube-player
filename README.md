@@ -22,6 +22,7 @@ Works on phones (Safari, Chrome) and desktops. Dark theme, no web fonts or image
 - **Clips:** everything is converted on the Pi to 800×600 H.264 (one at a time; the original is deleted).
   Files that are already H.264 at exactly 800×600, ≤30 fps, 8-bit and progressive are copied in a few
   seconds instead, with no quality loss (Settings → Conversion → "Skip converting clips that are already ready").
+  If a copied clip ever fails to play, it's converted automatically (once).
   - *Sequential* (default) plays the rotation in list order.
   - *Random* never plays the same clip twice in a row.
   - *One* repeats the current clip.
@@ -120,7 +121,7 @@ The deploy keeps the previous version on the Pi as `/opt/tube/tube.prev` and `bi
 
 - **Run locally:** `TUBE_CONFIG=config.dev.json python3 -m tube` serves http://localhost:8080 (password `dev`)
   with a mock player.
-- **Tests:** `python3 tests/smoke.py`, 186 end-to-end checks (Linux only; about 15 minutes on the Pi). On the
+- **Tests:** `python3 tests/smoke.py`, 191 end-to-end checks (Linux only; about 15 minutes on the Pi). On the
   Pi, put its scratch files on the USB drive, because `/tmp` and (read-only card) `/var/tmp` live in RAM:
   `sudo install -d -o $USER /mnt/usb/dev && TMPDIR=/mnt/usb/dev python3 tests/smoke.py`.
 - **Renderer by hand** (stop tube first, it owns the screen):

@@ -171,11 +171,35 @@ impl Playback {
         Ok(())
     }
 
+    /// The decoder asked for new frame buffers (it read headers that need more of them): rebuild the
+    /// buffers and their textures. Frames already decoded into the old buffers are dropped; the
+    /// last picture stays on screen meanwhile, since it's in the display's own buffer.
+    fn reconfigure(&mut self, d: &Display) -> Result<(), String> {
+        let t = Instant::now();
+        let before = self.dec.layout.dmabufs.len();
+        self.pending.clear();
+        self.on_screen = None;
+        let retarget = self.vt.retarget_each_frame;
+        self.vt.release();
+        self.dec.reconfigure()?;
+        self.vt = VideoTextures::new(d, &self.dec.layout, self.width, self.height)?;
+        self.vt.retarget_each_frame = retarget;
+        eprintln!(
+            "tube-render: decoder asked for new frame buffers ({before} -> {}), set up in {} ms",
+            self.dec.layout.dmabufs.len(),
+            t.elapsed().as_millis()
+        );
+        Ok(())
+    }
+
     pub fn step(&mut self, d: &mut Display, scr: &mut Screen, fx: &mut Effects, effect: usize) -> Result<Step, String> {
         self.feed()?;
         while let Some(f) = self.dec.next_frame()? {
             self.decoded += 1;
             self.pending.push_back(f);
+        }
+        if self.dec.changed {
+            self.reconfigure(d)?;
         }
         while let Some(&f) = self.pending.front() {
             let now = Instant::now();
