@@ -212,7 +212,8 @@ class TubePlayer:
     def _cmd(self, *command, timeout=4.0):
         with self._lock:
             self._rid += 1
-            return ipc_command(self.sock, list(command), timeout, connect_wait=10, rid=self._rid)
+            # At boot the renderer needs a while to compile and warm up every effect before it listens.
+            return ipc_command(self.sock, list(command), timeout, connect_wait=30, rid=self._rid)
 
     def set_loops(self, loops):
         """loops = extra repeats after the first play; None means loop forever."""
