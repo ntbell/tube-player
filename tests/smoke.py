@@ -190,6 +190,29 @@ try:
     ok("pad=" not in media.build_vf({"fps": 30}, cfg["transcode"]) and "scale=800:600:flags" in media.build_vf({"fps": 30}, cfg["transcode"]),
        "default conversion stretches (no black bars)")
 
+    print("ready clips are copied, not converted")
+    t = cfg["transcode"]
+    ready_mp4 = os.path.join(tmp, "ready.mp4")
+    ff("-f", "lavfi", "-i", "testsrc=duration=2:size=800x600:rate=25", "-f", "lavfi", "-i", "sine=duration=2",
+       "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", ready_mp4)
+    ri = media.probe(ready_mp4, cfg)
+    ok(media.can_copy(ri, t), f"an 800x600 H.264 file qualifies: {ri['profile']} {ri['pix_fmt']} L{ri['level']}")
+    for change, why in [({"width": 640, "height": 480}, "another size"), ({"codec": "hevc"}, "another codec"),
+                        ({"fps": 60}, "too many fps"), ({"pix_fmt": "yuv422p"}, "4:2:2"), ({"profile": "High 10"}, "10-bit"),
+                        ({"field_order": "tt"}, "interlaced"), ({"sar": "4:3"}, "non-square pixels"),
+                        ({"bit_rate": 20_000_000}, "huge bitrate")]:
+        ok(not media.can_copy({**ri, **change}, t), f"...but not with {why}")
+    t0 = time.monotonic()
+    copied = media.convert(ready_mp4, ready_mp4 + ".out", ri, cfg, lambda p: None, threading.Event())
+    oi = media.probe(ready_mp4 + ".out", cfg)
+    ok(copied and (oi["width"], oi["height"], oi["codec"]) == (800, 600, "h264"), f"copied in {time.monotonic() - t0:.1f} s")
+    streams = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0",
+                              ready_mp4 + ".out"], capture_output=True, text=True).stdout.split()
+    ok(streams == ["video"], f"the copy has only the video stream: {streams}")
+    t["copy_ready"] = False
+    ok(not media.can_copy(ri, t), "the setting turns copying off")
+    t["copy_ready"] = True
+
     print("auth")
     ok(req("GET", "/api/status", auth=False)[0] == 401, "API requires sign-in")
     s, _, r = req("GET", "/", auth=False)

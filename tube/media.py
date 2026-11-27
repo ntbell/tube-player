@@ -47,8 +47,53 @@ def probe(path: str, cfg: dict) -> dict:
         fps = float(num) / float(den) if float(den) else 0.0
     except ValueError:
         pass
+    try:
+        bit_rate = int(v.get("bit_rate") or data.get("format", {}).get("bit_rate") or 0)
+    except ValueError:
+        bit_rate = 0
     return {"width": int(v.get("width") or 0), "height": int(v.get("height") or 0),
-            "duration": duration, "fps": fps, "codec": v.get("codec_name")}
+            "duration": duration, "fps": fps, "codec": v.get("codec_name"),
+            "profile": v.get("profile") or "", "pix_fmt": v.get("pix_fmt") or "",
+            "sar": v.get("sample_aspect_ratio") or "", "field_order": v.get("field_order") or "",
+            "level": int(v.get("level") or 0), "bit_rate": bit_rate}
+
+
+# What the Pi's hardware decoder and tube-render's MP4 reader take as-is.
+_COPY_PROFILES = {"Baseline", "Constrained Baseline", "Main", "High"}
+_COPY_MAX_BITRATE = 8_000_000  # keeps every frame well inside the renderer's 1 MB input buffer
+
+
+def can_copy(info: dict, t: dict) -> bool:
+    """True when a file is already in the screen format, so its video can be copied instead of
+    re-encoded: H.264, exactly the screen size, square pixels, 8-bit 4:2:0, progressive, no faster
+    than fps_max, level 4.2 or lower and a sane bitrate."""
+    return (t.get("copy_ready", True)
+            and info.get("codec") == "h264"
+            and info.get("profile") in _COPY_PROFILES
+            and info.get("pix_fmt") in ("yuv420p", "yuvj420p")
+            and info.get("width") == t["width"] and info.get("height") == t["height"]
+            and info.get("sar") in ("", "0:1", "1:1")
+            and info.get("field_order") in ("", "unknown", "progressive")
+            and 0 < (info.get("fps") or 0) <= t["fps_max"] + 0.5
+            and 0 < (info.get("level") or 0) <= 42
+            and (info.get("bit_rate") or 0) <= _COPY_MAX_BITRATE)
+
+
+def convert(src: str, dst_tmp: str, info: dict, cfg: dict, progress, cancel: threading.Event) -> bool:
+    """Makes the playable file: copies the video when it's already in the screen format (seconds,
+    no quality loss), otherwise re-encodes. Returns True if it copied."""
+    t = cfg["transcode"]
+    if can_copy(info, t):
+        try:
+            _run_ffmpeg(t, ["-i", src, "-map", "0:v:0", "-c", "copy", "-an", "-sn", "-dn",
+                            "-movflags", "+faststart", "-f", "mp4", dst_tmp], info, progress, cancel)
+            return True
+        except TubeError as e:
+            if cancel.is_set():
+                raise
+            logging.getLogger("tube.media").warning("copying failed, converting instead: %s", e.message)
+    transcode(src, dst_tmp, info, cfg, progress, cancel)
+    return False
 
 
 def build_vf(info: dict, t: dict) -> str:
@@ -84,9 +129,12 @@ def transcode(src: str, dst_tmp: str, info: dict, cfg: dict, progress, cancel: t
 
 
 def _transcode(src, dst_tmp, info, t, progress, cancel, decoder_args):
-    cmd = [t["ffmpeg"], "-nostdin", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats",
-           *decoder_args, "-i", src, "-an", "-sn", "-dn", "-vf", build_vf(info, t), *t["video_args"],
-           "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-f", "mp4", dst_tmp]
+    _run_ffmpeg(t, [*decoder_args, "-i", src, "-an", "-sn", "-dn", "-vf", build_vf(info, t), *t["video_args"],
+                    "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-f", "mp4", dst_tmp], info, progress, cancel)
+
+
+def _run_ffmpeg(t, args, info, progress, cancel):
+    cmd = [t["ffmpeg"], "-nostdin", "-y", "-loglevel", "error", "-progress", "pipe:1", "-nostats", *args]
     try:
         proc = subprocess.Popen(lowprio(cmd), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     except FileNotFoundError:

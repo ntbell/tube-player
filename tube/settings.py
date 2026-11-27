@@ -42,6 +42,8 @@ SCHEMA = [
     S("transcode.scale_flags", "Scaling quality", "Conversion", "select",
       "fast_bilinear converts fastest on the Pi. bicubic and lanczos are a little sharper but take about twice as long. neighbor keeps pixel art crisp.", choices=SCALE),
     S("transcode.fps_max", "Highest frame rate (fps)", "Conversion", "int", "Clips with more frames per second are reduced to this.", min=1, max=60),
+    S("transcode.copy_ready", "Skip converting clips that are already ready", "Conversion", "bool",
+      "H.264 files at exactly the screen size (and no more than the highest frame rate) are copied in seconds instead of converted, with no quality loss."),
     S("thumbnail.width", "Thumbnail width (px)", "Conversion", "int", min=60, max=800, hidden=True),
     S("thumbnail.height", "Thumbnail height (px)", "Conversion", "int", min=45, max=600, hidden=True),
     S("transcode.video_args", "ffmpeg video encoder arguments (one per line)", "Conversion", "lines",

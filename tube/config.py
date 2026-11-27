@@ -47,6 +47,7 @@ DEFAULTS = {
         "scale_flags": "fast_bilinear",
         "hw_decode": True,  # decode H.264 sources with the Pi's hardware decoder (falls back to software)
         "fps_max": 30,
+        "copy_ready": True,  # files already H.264 at the screen size are copied, not re-encoded
         "video_args": ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23"],
     },
     "thumbnail": {"width": 240, "height": 180},

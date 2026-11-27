@@ -96,7 +96,7 @@ def download(url: str, vid: str, cache_dir: str, cfg: dict, cancel: threading.Ev
     tmp = dst + ".tmp"
     try:
         info = media.probe(srcs[0], cfg)
-        media.transcode(srcs[0], tmp, info, cfg, lambda p: None, cancel or threading.Event())
+        media.convert(srcs[0], tmp, info, cfg, lambda p: None, cancel or threading.Event())
         os.replace(tmp, dst)
     finally:
         for p in srcs + [tmp]:

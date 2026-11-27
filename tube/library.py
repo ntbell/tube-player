@@ -223,7 +223,8 @@ class Library:
         try:
             self.store.update(clip["id"], status="processing")
             info = media.probe(job.src, self.cfg)
-            media.transcode(job.src, tmp, info, self.cfg, lambda p: setattr(job, "progress", p), job.cancel)
+            if media.convert(job.src, tmp, info, self.cfg, lambda p: setattr(job, "progress", p), job.cancel):
+                log.info("%s is already in the screen format: copied, not converted", clip["name"])
             os.replace(tmp, dst)
             try:
                 media.make_thumbnail(dst, self.thumb_path(clip["id"]), info["duration"], self.cfg)
