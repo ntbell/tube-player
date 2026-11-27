@@ -83,6 +83,19 @@ uniform vec4 u_color;
 varying vec2 v_uv;
 void main() { gl_FragColor = vec4(u_color.rgb, u_color.a * texture2D(u_img, v_uv).a); }";
 
+/// One line of on-screen text: a tiny 5x7-font texture shown until `until`.
+struct Text {
+    tex: u32,
+    cols: i32,
+    until: Option<Instant>,
+}
+
+impl Text {
+    fn showing(&self, now: Instant) -> bool {
+        self.until.is_some_and(|t| now < t)
+    }
+}
+
 pub struct Screen {
     gl: Gl,
     w: i32,
@@ -91,8 +104,8 @@ pub struct Screen {
     pub animate_power: bool,
     power: Power,
     static_until: Option<Instant>,
-    osd_until: Option<Instant>,
-    osd_cols: i32,
+    label: Text, // channel number, top right
+    clock: Text, // VCR clock, bottom left
     solid: u32,
     u_color: i32,
     noise: u32,
@@ -102,8 +115,48 @@ pub struct Screen {
     u_px: i32,
     text: u32,
     u_tcolor: i32,
-    text_tex: u32,
     rng: u32,
+}
+
+fn text_texture(gl: &Gl) -> u32 {
+    let mut tex = 0;
+    unsafe {
+        (gl.glGenTextures)(1, &mut tex);
+        (gl.glBindTexture)(gl::TEXTURE_2D, tex);
+        (gl.glTexParameteri)(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, gl::NEAREST);
+        (gl.glTexParameteri)(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, gl::NEAREST);
+        (gl.glTexParameteri)(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S, gl::CLAMP_TO_EDGE);
+        (gl.glTexParameteri)(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, gl::CLAMP_TO_EDGE);
+    }
+    tex
+}
+
+/// Rasterises `text` into `t`'s texture and shows it for `secs`.
+fn set_text(gl: &Gl, t: &mut Text, text: &str, secs: f32) {
+    let chars: Vec<char> = text.to_uppercase().chars().take(24).collect();
+    if chars.is_empty() || secs <= 0.0 {
+        t.until = None;
+        return;
+    }
+    let cols = chars.len() * 6 - 1;
+    let mut px = vec![0u8; cols * 7 * 4];
+    for (i, &c) in chars.iter().enumerate() {
+        for (row, bits) in glyph(c).iter().enumerate() {
+            for col in 0..5 {
+                if bits & (0x10 >> col) != 0 {
+                    let o = (row * cols + i * 6 + col) * 4;
+                    px[o..o + 4].copy_from_slice(&[255, 255, 255, 255]);
+                }
+            }
+        }
+    }
+    unsafe {
+        (gl.glBindTexture)(gl::TEXTURE_2D, t.tex);
+        (gl.glTexImage2D)(gl::TEXTURE_2D, 0, gl::RGBA as i32, cols as i32, 7, 0, gl::RGBA, gl::UNSIGNED_BYTE,
+            px.as_ptr() as *const c_void);
+    }
+    t.cols = cols as i32;
+    t.until = Some(Instant::now() + Duration::from_secs_f32(secs));
 }
 
 impl Screen {
@@ -113,16 +166,11 @@ impl Screen {
         let noise = gl.program(VS, NOISE_FS)?;
         let mask = gl.program(VS, MASK_FS)?;
         let text = gl.program(VS, TEXT_FS)?;
-        let mut text_tex = 0;
+        let label = Text { tex: text_texture(&gl), cols: 0, until: None };
+        let clock = Text { tex: text_texture(&gl), cols: 0, until: None };
         unsafe {
             (gl.glUseProgram)(text);
             (gl.glUniform1i)(gl.uniform(text, "u_img"), 0);
-            (gl.glGenTextures)(1, &mut text_tex);
-            (gl.glBindTexture)(gl::TEXTURE_2D, text_tex);
-            (gl.glTexParameteri)(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, gl::NEAREST);
-            (gl.glTexParameteri)(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, gl::NEAREST);
-            (gl.glTexParameteri)(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S, gl::CLAMP_TO_EDGE);
-            (gl.glTexParameteri)(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, gl::CLAMP_TO_EDGE);
             (gl.glBlendFunc)(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
             (gl.glVertexAttribPointer)(0, 2, gl::FLOAT, 0, 0, QUAD.as_ptr() as *const c_void);
             (gl.glEnableVertexAttribArray)(0);
@@ -140,13 +188,12 @@ impl Screen {
             animate_power: true,
             power: Power::On,
             static_until: None,
-            osd_until: None,
-            osd_cols: 0,
+            label,
+            clock,
             solid,
             noise,
             mask,
             text,
-            text_tex,
             rng: 0x2545_F491,
         })
     }
@@ -154,7 +201,8 @@ impl Screen {
     /// Starts the power-off animation; false if it's off or there's no picture to animate.
     pub fn start_off(&mut self, picture: bool) -> bool {
         self.static_until = None;
-        self.osd_until = None;
+        self.label.until = None;
+        self.clock.until = None;
         if self.animate_power && picture {
             self.power = Power::TurningOff(Instant::now());
             true
@@ -185,34 +233,14 @@ impl Screen {
         self.static_until = (ms > 0).then(|| Instant::now() + Duration::from_millis(ms));
     }
 
-    /// Shows `text` (letters, digits, space, - : .) at the top right for `secs`.
+    /// Shows `text` (letters, digits, space, - : .) at the top right for `secs`, in channel green.
     pub fn show_label(&mut self, text: &str, secs: f32) {
-        let chars: Vec<char> = text.to_uppercase().chars().take(24).collect();
-        if chars.is_empty() || secs <= 0.0 {
-            self.osd_until = None;
-            return;
-        }
-        let cols = chars.len() * 6 - 1;
-        let mut px = vec![0u8; cols * 7 * 4];
-        for (i, &c) in chars.iter().enumerate() {
-            let g = glyph(c);
-            for (row, bits) in g.iter().enumerate() {
-                for col in 0..5 {
-                    if bits & (0x10 >> col) != 0 {
-                        let o = (row * cols + i * 6 + col) * 4;
-                        px[o..o + 4].copy_from_slice(&[255, 255, 255, 255]);
-                    }
-                }
-            }
-        }
-        let gl = &self.gl;
-        unsafe {
-            (gl.glBindTexture)(gl::TEXTURE_2D, self.text_tex);
-            (gl.glTexImage2D)(gl::TEXTURE_2D, 0, gl::RGBA as i32, cols as i32, 7, 0, gl::RGBA, gl::UNSIGNED_BYTE,
-                px.as_ptr() as *const c_void);
-        }
-        self.osd_cols = cols as i32;
-        self.osd_until = Some(Instant::now() + Duration::from_secs_f32(secs));
+        set_text(&self.gl, &mut self.label, text, secs);
+    }
+
+    /// Shows the VCR clock text at the bottom left for `secs`.
+    pub fn show_clock(&mut self, text: &str, secs: f32) {
+        set_text(&self.gl, &mut self.clock, text, secs);
     }
 
     fn static_on(&self, now: Instant) -> bool {
@@ -224,7 +252,7 @@ impl Screen {
         let now = Instant::now();
         matches!(self.power, Power::TurningOff(_))
             || self.static_on(now)
-            || self.osd_until.is_some_and(|t| now < t + Duration::from_millis(50))
+            || [&self.label, &self.clock].iter().any(|t| t.until.is_some_and(|u| now < u + Duration::from_millis(50)))
     }
 
     /// The picture's rectangle on the glass: [x, y, w, h], y counting up from the bottom (GL).
@@ -316,8 +344,15 @@ impl Screen {
         if let Some((g, a)) = glow {
             self.solid(ivp(g), [1.0, 1.0, 1.0, a]);
         }
-        if matches!(self.power, Power::On) && self.osd_until.is_some_and(|t| now < t) {
-            self.label(r);
+        if matches!(self.power, Power::On) {
+            let s = (r[3] / 600.0 * 5.0).round().max(2.0); // one font pixel: 5 px at 600 lines
+            if self.label.showing(now) {
+                let tw = self.label.cols as f32 * s;
+                self.text_at(&self.label, r[0] + r[2] * 0.93 - tw, r[1] + r[3] * 0.92 - 7.0 * s, s, [0.35, 1.0, 0.35]);
+            }
+            if self.clock.showing(now) {
+                self.text_at(&self.clock, r[0] + r[2] * 0.07, r[1] + r[3] * 0.08, s, [0.95, 0.95, 0.95]);
+            }
         }
         if self.fit.corner > 0.0 {
             self.corners(r);
@@ -336,20 +371,18 @@ impl Screen {
         }
     }
 
-    /// Green channel label with a dark shadow, top right of the picture, like an old TV's.
-    fn label(&self, r: [f32; 4]) {
-        let s = (r[3] / 600.0 * 5.0).round().max(2.0);
-        let (tw, th) = (self.osd_cols as f32 * s, 7.0 * s);
-        let x = r[0] + r[2] * 0.93 - tw;
-        let y = r[1] + r[3] * 0.92 - th;
+    /// On-screen text with a dark shadow, like an old TV's or VCR's: bottom-left corner at (x, y),
+    /// `s` screen pixels per font pixel.
+    fn text_at(&self, t: &Text, x: f32, y: f32, s: f32, rgb: [f32; 3]) {
+        let (tw, th) = (t.cols as f32 * s, 7.0 * s);
         let gl = &self.gl;
         unsafe {
             (gl.glEnable)(gl::BLEND);
             (gl.glUseProgram)(self.text);
             (gl.glActiveTexture)(gl::TEXTURE0);
-            (gl.glBindTexture)(gl::TEXTURE_2D, self.text_tex);
+            (gl.glBindTexture)(gl::TEXTURE_2D, t.tex);
             let shadow = (s * 0.6).round().max(1.0);
-            for (dx, dy, c) in [(shadow, -shadow, [0.0, 0.0, 0.0, 0.75]), (0.0, 0.0, [0.35, 1.0, 0.35, 1.0])] {
+            for (dx, dy, c) in [(shadow, -shadow, [0.0, 0.0, 0.0, 0.75]), (0.0, 0.0, [rgb[0], rgb[1], rgb[2], 1.0])] {
                 let vp = ivp([x + dx, y + dy, tw, th]);
                 (gl.glViewport)(vp[0], vp[1], vp[2], vp[3]);
                 (gl.glUniform4f)(self.u_tcolor, c[0], c[1], c[2], c[3]);

@@ -19,14 +19,11 @@ DEFAULTS = {
     "max_upload_gb": 10,
     "cache": {"max_gb": 5.0, "dir": None},
     "player": {
-        "type": "tube",  # "tube" (tube-render, live effects), "mpv" (fallback, no effects on a Pi Zero) or "mock"
-        "socket": "/run/tube/mpv.sock",
-        "shader_timeout_s": 30,  # how long to wait for the player to switch an effect
+        "type": "tube",  # "tube" (tube-render: hardware decode, live effects) or "mock" (logs only, for testing)
+        "socket": "/run/tube/render.sock",
         "render_path": "/opt/tube/bin/tube-render",
         "render_shaders": "/opt/tube/render/shaders",
         "render_mode": None,  # e.g. "800x600@60"; default: 800x600@60 if the screen offers it
-        "mpv_path": "mpv",
-        "extra_args": [],
     },
     "display": {"off_command": None, "on_command": None},
     # Old-TV touches and where the picture sits on the tube's glass (tube player only; changes apply live).
@@ -35,6 +32,7 @@ DEFAULTS = {
         "static_ms": 400,         # static between clips (0 = a plain cut)
         "knob_static": True,      # a burst of static when the knob changes channel
         "channel_label": True,    # "CH 03" at the top right when the knob turns
+        "clock": True,            # VCR-style time at the bottom left, 10 s every 5 minutes
         "wake_delay_s": 1.5,      # after switching on, give the screen time to find the signal
         "zoom": 1.0, "stretch": 1.0, "x": 0.0, "y": 0.0, "corner": 0.0,
     },

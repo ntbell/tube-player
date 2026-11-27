@@ -5,6 +5,8 @@ import os
 import random
 import subprocess
 import threading
+import time
+from datetime import datetime
 
 from . import youtube
 from .effects import KNOB_EFFECTS, EffectEngine
@@ -34,7 +36,7 @@ class Controller:
         self._dl_lock = threading.Lock()
         self._last_played = None   # clip id last sent to the player; None after a wake (no static then)
         self.effects = EffectEngine(store, lambda: (self.asleep, self.store.state()["current_id"]),
-                                    self._apply_shader)
+                                    self._apply_effect)
         player.on_end = self._on_end
         library.on_ready = self.on_clip_ready
         library.on_before_remove = self.handle_removal
@@ -43,6 +45,7 @@ class Controller:
     def start(self):
         self._configure_screen()
         self.effects.start()
+        threading.Thread(target=self._clock_loop, daemon=True, name="vcr-clock").start()
         playable = self._playable_ids()
         cur = self.store.state()["current_id"]
         if cur not in playable:
@@ -52,8 +55,8 @@ class Controller:
         if cur:
             self._schedule(0)
 
-    def _apply_shader(self, path):
-        self.player.set_shader(path)
+    def _apply_effect(self, effect_id):
+        self.player.set_effect(effect_id)
 
     # ---- old-TV touches and picture fit (screen.* settings) -------------
     def _configure_screen(self):
@@ -71,6 +74,27 @@ class Controller:
         from .player import FIT_KEYS
         saved = {k: self.cfg["screen"][k] for k in FIT_KEYS}
         self.player.preview_fit({**saved, **fit})
+
+    CLOCK_EVERY_S = 300
+    CLOCK_SHOW_S = 10
+
+    def _clock_loop(self):
+        """Wakes on every five-minute mark of the wall clock and shows the time."""
+        while True:
+            time.sleep(self.CLOCK_EVERY_S - time.time() % self.CLOCK_EVERY_S + 0.2)
+            self.clock_tick(datetime.now())
+
+    def clock_tick(self, now) -> str | None:
+        """Shows the VCR clock if it's wanted and something is on screen; returns the text shown."""
+        if not self.cfg["screen"]["clock"] or self.asleep or self._playing_gen != self._gen or now.year < 2025:
+            return None  # off, screen asleep, nothing playing, or the clock hasn't synced yet
+        text = f"{now.hour % 12 or 12}:{now.minute:02d} {'AM' if now.hour < 12 else 'PM'}"
+        try:
+            self.player.show_clock(text, self.CLOCK_SHOW_S)
+        except Exception as e:
+            log.warning("couldn't show the clock: %s", e)
+            return None
+        return text
 
     def _channel(self, static_ms, label=None):
         try:
@@ -179,7 +203,7 @@ class Controller:
         self.advance()
 
     def _on_end(self, reason):
-        """mpv reports the clip finished its last loop (or couldn't be played)."""
+        """The player reports the clip finished its last loop (or couldn't be played)."""
         with self.lock:
             if self.asleep or self._playing_gen != self._gen:
                 return

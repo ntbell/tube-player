@@ -87,6 +87,12 @@ if ! grep -q tube-persist /etc/sudoers.d/tube-dev 2>/dev/null; then
     visudo -cf /etc/sudoers.d/tube-dev
 fi
 
+# Swap: Raspberry Pi OS backs its compressed RAM swap with a file on the SD card, which can't be set
+# up on a read-only card, and then there's no swap at all (heavy work can run the Pi out of memory).
+mkdir -p /etc/rpi/swap.conf.d
+printf '# tube: the SD card is read-only, so no swap file: compressed RAM swap only.\n[Main]\nMechanism=zram\n' \
+    > /etc/rpi/swap.conf.d/tube.conf
+
 # 3. Read-only SD card: root through the overlay, the boot partition plain read-only.
 raspi-config nonint enable_bootro
 raspi-config nonint do_overlayfs 0

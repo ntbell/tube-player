@@ -2,16 +2,13 @@ from __future__ import annotations
 
 import logging
 import math
-import os
 import random
 import threading
 import time
 
-from .player import PlayerTimeout
 from .util import TubeError
 
 log = logging.getLogger("tube.effects")
-SHADER_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "shaders")
 
 # (id, name, cost, group, description), in the order the panel shows them and Sequential steps through.
 # Cost = GPU time per frame on a Pi Zero W at 800x600 (budget 33 ms at 30 fps):
@@ -25,6 +22,14 @@ CATALOG = [
     ("signalloss", "Signal loss", "heavy", "Retro TV", "Bursts where the picture rolls, tears and breaks into static."),
     ("grain", "Film grain", "light", "Retro TV", "Animated noise."),
     ("vintage", "Vintage", "light", "Retro TV", "Faded sepia with grain and darkened corners."),
+    ("vroll", "Vertical roll", "light", "Bad reception", "The picture slowly rolls upwards with a black bar, like lost vertical hold."),
+    ("ghosting", "Antenna ghosting", "light", "Bad reception", "Faint offset echoes of the picture, like a bad aerial."),
+    ("rfnoise", "RF interference", "medium", "Bad reception", "Drifting rainbow bars and herringbone patterns over the picture."),
+    ("weaksignal", "Weak signal", "medium", "Bad reception", "Reception drifts between clean, light snow and heavy snow."),
+    ("composite", "Composite bleed", "light", "Bad reception", "Colours smear sideways and crawl along edges, like a cheap video cable."),
+    ("interlace", "Interlace", "medium", "Bad reception", "Alternate lines lag a frame behind, combing anything that moves."),
+    ("afterglow", "Phosphor afterglow", "medium", "Bad reception", "Bright parts leave slowly fading trails, like an old tube."),
+    ("breathing", "Picture breathing", "light", "Bad reception", "The picture swells and dims on bright scenes, like a tired power supply."),
     ("gameboy", "Game Boy", "light", "Retro computer", "Four shades of green with dithered chunky pixels."),
     ("cga", "CGA colours", "medium", "Retro computer", "Old PC colours (black, cyan, magenta, white), dithered."),
     ("teletext", "Teletext", "light", "Retro computer", "Chunky 8-colour block mosaic like TV text pages."),
@@ -93,7 +98,7 @@ class EffectEngine:
     def __init__(self, store, ctx, apply):
         self.store = store
         self.ctx = ctx          # () -> (asleep, current_clip_id)
-        self.apply = apply      # (shader_path | None) -> None
+        self.apply = apply      # (effect_id) -> None
         self.cv = threading.Condition()
         self._applied = "<unset>"
         self._rolled = "<none>"  # sentinel: nothing rolled yet
@@ -196,18 +201,10 @@ class EffectEngine:
                 self._dirty = False  # anything that changes after this point re-runs the loop
                 effect, wait, dwell = self._decide()
             if effect != self._applied:
-                t0 = time.monotonic()
                 try:
-                    self.apply(os.path.join(SHADER_DIR, effect + ".glsl") if effect != "none" else None)
+                    self.apply(effect)
                     self._applied = effect
                     self.apply_error = None
-                except PlayerTimeout:
-                    # mpv accepted the change and is still busy; sending it again would only queue more work.
-                    self._applied = effect
-                    took = time.monotonic() - t0
-                    self.apply_error = (f"The screen took over {took:.0f} s to switch effects. "
-                                        "The Pi may be too busy (conversion, download) or the effect too heavy.")
-                    log.warning("effect %s: %s", effect, self.apply_error)
                 except Exception as e:
                     log.warning("couldn't apply effect %s: %s", effect, e)
                     self._applied = "<unset>"

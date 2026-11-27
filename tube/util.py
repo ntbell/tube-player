@@ -19,7 +19,7 @@ class Canceled(Exception):
 
 
 def lowprio(cmd: list) -> list:
-    """Run background work (conversions, yt-dlp) at the lowest priority so it can't starve mpv on a one-core Pi."""
+    """Run background work (conversions, yt-dlp) at the lowest priority so it can't starve playback on a one-core Pi."""
     nice = shutil.which("nice")
     if nice and shutil.which(cmd[0]):
         return [nice, "-n", "19", *cmd]

@@ -20,7 +20,7 @@ class PlayerTimeout(PlayerError):
 
 
 def connect(sock_path: str, wait: float = 0.0) -> socket.socket:
-    """Connects to the player's socket, retrying for up to `wait` seconds while it starts."""
+    """Connects to the renderer's socket, retrying for up to `wait` seconds while it starts."""
     deadline = time.time() + wait
     while True:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -35,7 +35,7 @@ def connect(sock_path: str, wait: float = 0.0) -> socket.socket:
 
 
 def ipc_command(sock_path: str, command: list, timeout: float = 4.0, connect_wait: float = 0.0, rid: int = 1):
-    """Send one command to the player's (mpv-compatible) IPC socket and return its reply data."""
+    """Sends one command to tube-render's JSON socket and returns its reply data."""
     s = connect(sock_path, connect_wait)
     try:
         s.sendall(json.dumps({"command": command, "request_id": rid}).encode() + b"\n")
@@ -64,13 +64,16 @@ def ipc_command(sock_path: str, command: list, timeout: float = 4.0, connect_wai
         s.close()
 
 
+FIT_KEYS = ("zoom", "stretch", "x", "y", "corner")
+
+
 class MockPlayer:
     """Records calls instead of playing anything (desktop development and tests)."""
 
     def __init__(self):
         self.calls: list = []
         self.file = None
-        self.shader = None
+        self.effect = None
         self.loops = None
         self.on_end = None  # callback(reason): "eof" or "error"
 
@@ -91,9 +94,9 @@ class MockPlayer:
         self.file = None
         self.calls.append(("stop",))
 
-    def set_shader(self, path):
-        self.shader = path
-        self.calls.append(("shader", path))
+    def set_effect(self, effect_id):
+        self.effect = effect_id
+        self.calls.append(("effect", effect_id))
 
     def set_power(self, on):
         if not on:
@@ -102,6 +105,9 @@ class MockPlayer:
 
     def channel_change(self, static_ms=0, label=None):
         self.calls.append(("channel", static_ms, label))
+
+    def show_clock(self, text, secs):
+        self.calls.append(("clock", text, secs))
 
     def configure_screen(self, screen):
         self.calls.append(("screen", dict(screen)))
@@ -116,20 +122,22 @@ class MockPlayer:
         pass
 
 
-
-class MpvPlayer:
-    """Keeps one player process running (idle, black, fullscreen) and drives it over mpv's JSON IPC."""
+class TubePlayer:
+    """Keeps tube-render (render/ in this repo) running and drives it over its JSON socket: hardware
+    decode, live GPU effects (all precompiled, so switching is instant) and the old-TV touches.
+    If it exits it's restarted with the same clip, effect, screen settings and power state."""
 
     def __init__(self, cfg: dict):
-        pc = cfg["player"]
-        self.sock = pc["socket"]
-        self.pc = pc  # read live, so Settings changes (like the timeout) apply immediately
+        self.pc = cfg["player"]
+        self.sock = self.pc["socket"]
         self._lock = threading.RLock()
         self._rid = 0
         self._proc = None
         self._file = None
         self._loops = None
-        self._shader = None
+        self._effect = None
+        self._screen = None   # the last configure_screen() values
+        self._off = False
         self._closing = False
         self.on_end = None  # callback(reason): "eof" or "error"
         self._start()
@@ -138,9 +146,10 @@ class MpvPlayer:
 
     def _args(self) -> list:
         pc = self.pc
-        return [pc["mpv_path"], "--idle=yes", "--force-window=yes", "--no-audio", "--loop-file=inf", "--fs",
-                "--no-osc", "--osd-level=0", "--no-input-default-bindings", "--msg-level=all=warn",
-                "--cursor-autohide=always", f"--input-ipc-server={self.sock}", *pc.get("extra_args", [])]
+        args = [pc["render_path"], "--daemon", "--socket", self.sock, "--shaders", pc["render_shaders"]]
+        if pc.get("render_mode"):
+            args += ["--mode", pc["render_mode"]]
+        return args
 
     def _start(self):
         os.makedirs(os.path.dirname(self.sock), exist_ok=True)
@@ -159,9 +168,12 @@ class MpvPlayer:
                 log.warning("player exited (%s); restarting", self._proc.returncode)
                 try:
                     self._start()
-                    self._restore()
-                    if self._shader:
-                        self.set_shader(self._shader)
+                    if self._screen:
+                        self.configure_screen(self._screen)
+                    if self._off:
+                        self.set_power(False)
+                    if self._effect:
+                        self.set_effect(self._effect)
                     if self._file:
                         self.play(self._file, self._loops)
                 except Exception:
@@ -197,7 +209,6 @@ class MpvPlayer:
                     s.close()
             time.sleep(1)
 
-
     def _cmd(self, *command, timeout=4.0):
         with self._lock:
             self._rid += 1
@@ -217,52 +228,9 @@ class MpvPlayer:
         self._file = None
         self._cmd("stop")
 
-    def set_shader(self, path):
-        self._shader = path
-        # mpv recompiles its video shaders on every change, which can take seconds on a Zero.
-        self._cmd("set_property", "glsl-shaders", [path] if path else [],
-                  timeout=float(self.pc.get("shader_timeout_s", 30)))
-
-    # mpv can't switch the video signal or draw the old-TV touches: going dark is the best it can do.
-    def set_power(self, on):
-        if not on:
-            self.stop()
-
-    def channel_change(self, static_ms=0, label=None):
-        pass
-
-    def configure_screen(self, screen):
-        pass
-
-    def preview_fit(self, fit):
-        pass
-
-    def _restore(self):
-        """After a player restart, before the effect and clip are restored."""
-
-    def alive(self):
-        return bool(self._proc and self._proc.poll() is None)
-
-    def shutdown(self):
-        self._closing = True
-        if self._proc and self._proc.poll() is None:
-            self._proc.terminate()
-
-
-class TubePlayer(MpvPlayer):
-    """tube-render: zero-copy hardware decode with live GPU effects (render/ in this repo).
-    It speaks the same IPC subset, so only the command line differs. Effects are precompiled at
-    start-up and picked by file name (sepia.glsl -> the sepia effect), so switching is instant."""
-
-    def _args(self) -> list:
-        pc = self.pc
-        args = [pc["render_path"], "--daemon", "--socket", self.sock, "--shaders", pc["render_shaders"]]
-        if pc.get("render_mode"):
-            args += ["--mode", pc["render_mode"]]
-        return args
-
-    _screen = None   # the last configure_screen() values, restored if the renderer restarts
-    _off = False
+    def set_effect(self, effect_id):
+        self._effect = effect_id
+        self._cmd("set_property", "effect", effect_id)
 
     def set_power(self, on):
         """Switches the video signal (most screens then turn their backlight off), animated."""
@@ -277,6 +245,9 @@ class TubePlayer(MpvPlayer):
         if label:
             self._cmd("set_property", "label", str(label))
 
+    def show_clock(self, text, secs):
+        self._cmd("set_property", "clock", {"text": str(text), "secs": float(secs)})
+
     def configure_screen(self, screen):
         self._screen = dict(screen)
         self._cmd("set_property", "power-animation", bool(screen.get("power_animation", True)))
@@ -285,20 +256,14 @@ class TubePlayer(MpvPlayer):
     def preview_fit(self, fit):
         self._cmd("set_property", "screen-fit", fit)
 
-    def _restore(self):
-        if self._screen:
-            self.configure_screen(self._screen)
-        if self._off:
-            self.set_power(False)
+    def alive(self):
+        return bool(self._proc and self._proc.poll() is None)
 
-
-FIT_KEYS = ("zoom", "stretch", "x", "y", "corner")
+    def shutdown(self):
+        self._closing = True
+        if self._proc and self._proc.poll() is None:
+            self._proc.terminate()
 
 
 def make_player(cfg: dict):
-    kind = cfg["player"]["type"]
-    if kind == "mock":
-        return MockPlayer()
-    if kind == "tube":
-        return TubePlayer(cfg)
-    return MpvPlayer(cfg)
+    return MockPlayer() if cfg["player"]["type"] == "mock" else TubePlayer(cfg)

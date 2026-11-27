@@ -78,7 +78,7 @@ def renderer(props):
     try:
         s = socket.socket(socket.AF_UNIX)
         s.settimeout(2)
-        s.connect("/run/tube/mpv.sock")
+        s.connect("/run/tube/render.sock")
         for i, p in enumerate(props):
             s.sendall((json.dumps({"command": ["get_property", p], "request_id": i}) + "\n").encode())
         buf = b""

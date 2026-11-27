@@ -11,7 +11,8 @@ use crate::screen::Screen;
 
 /// Effects in the panel's order (tube/effects.py CATALOG): grouped, None first.
 pub const ORDER: &[&str] = &[
-    "none", "crt", "scanlines", "vhs", "cctv", "signalloss", "grain", "vintage", "gameboy", "cga",
+    "none", "crt", "scanlines", "vhs", "cctv", "signalloss", "grain", "vintage", "vroll", "ghosting",
+    "rfnoise", "weaksignal", "composite", "interlace", "afterglow", "breathing", "gameboy", "cga",
     "teletext", "ascii", "ledmatrix", "lcd", "pixelate", "posterize", "glitch", "datamosh", "trails",
     "motionheat", "chromatic", "thermal", "nightvision", "infrared", "neon", "oscilloscope", "hologram",
     "halftone", "duotone", "bw", "sepia", "colorshift", "invert", "contrast", "vivid", "bright",

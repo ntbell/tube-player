@@ -1,15 +1,16 @@
-//! Daemon mode: tube's Python app drives the renderer over a Unix socket using the subset of
-//! mpv's JSON IPC it already speaks, so the controller works unchanged:
+//! Daemon mode: tube's Python app drives the renderer over a Unix socket with JSON lines (the shape
+//! of mpv's IPC, which tube used before):
 //!   {"command": ["loadfile", path, "replace"], "request_id": 1}
 //!   {"command": ["stop"]}
 //!   {"command": ["set_property", "loop-file", "inf" | "no" | N]}
-//!   {"command": ["set_property", "glsl-shaders", [] | ["/any/dir/<effect>.glsl"]]}
+//!   {"command": ["set_property", "effect", "<effect id>"]}           an effect from the shader folder
 //!   {"command": ["get_property", name]}
-//! tube's own additions (old-TV touches, see screen.rs):
+//! Old-TV touches (see screen.rs):
 //!   {"command": ["set_property", "power", true | false]}           screen signal on / off (animated)
 //!   {"command": ["set_property", "power-animation", true | false]}
 //!   {"command": ["set_property", "static", ms]}                    static over the picture for ms
 //!   {"command": ["set_property", "label", "CH 03"]}                channel label for a few seconds
+//!   {"command": ["set_property", "clock", {"text": "8:05 PM", "secs": 10}]}   VCR clock, bottom left
 //!   {"command": ["set_property", "screen-fit", {"zoom", "stretch", "x", "y", "corner"}]}
 //! Replies: {"request_id": 1, "error": "success", "data": ...}. Events go to every client:
 //!   {"event": "end-file", "reason": "eof" | "error"}
@@ -57,7 +58,6 @@ struct State {
     /// so a slow open (first-time effect warm-up, a busy Pi) never times out the caller.
     load: Option<String>,
     effect: usize,
-    shaders_value: Value,
     loops: Option<u64>,
     playback: Option<Playback>,
     warmed: bool,
@@ -76,7 +76,6 @@ pub fn run(d: &mut Display, o: &DaemonOptions) -> Result<(), String> {
     let mut st = State {
         load: None,
         effect: fx.index("none").unwrap_or(0),
-        shaders_value: json!([]),
         loops: None,
         playback: None,
         warmed: false,
@@ -286,14 +285,15 @@ fn handle(
                 }
                 Ok(Value::Null)
             }
-            "glsl-shaders" => {
-                let list = arg(2)?.as_array().ok_or("invalid value")?;
-                let id = match list.first().and_then(Value::as_str) {
-                    None => "none".to_string(),
-                    Some(p) => Path::new(p).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
-                };
-                st.effect = fx.index(&id).ok_or_else(|| format!("unknown effect {id:?}"))?;
-                st.shaders_value = arg(2)?.clone();
+            "effect" => {
+                let id = arg(2)?.as_str().ok_or("invalid value")?;
+                st.effect = fx.index(id).ok_or_else(|| format!("unknown effect {id:?}"))?;
+                Ok(Value::Null)
+            }
+            "clock" => {
+                let v = arg(2)?;
+                let text = v.get("text").and_then(Value::as_str).ok_or("invalid value")?;
+                scr.show_clock(text, num(v, "secs", 10.0, 0.0, 60.0));
                 Ok(Value::Null)
             }
             "power" => {
@@ -337,16 +337,12 @@ fn handle(
             let pb = st.playback.as_ref();
             let unavailable = || Err("property unavailable".to_string());
             match arg(1)?.as_str().unwrap_or("") {
-                "mpv-version" => Ok(json!(format!("tube-render {}", env!("CARGO_PKG_VERSION")))),
-                "current-vo" => Ok(json!("tube-render (GLES2 on KMS)")),
-                "hwdec-current" => Ok(json!("v4l2m2m (zero-copy dma-buf)")),
+                "version" => Ok(json!(format!("tube-render {}", env!("CARGO_PKG_VERSION")))),
                 "path" => pb.map_or_else(unavailable, |p| Ok(json!(p.path))),
                 "width" => pb.map_or_else(unavailable, |p| Ok(json!(p.width))),
                 "height" => pb.map_or_else(unavailable, |p| Ok(json!(p.height))),
                 "estimated-vf-fps" => pb.map_or_else(unavailable, |p| Ok(json!(p.fps() as f64))),
                 "frame-drop-count" => Ok(json!(st.dropped_before + pb.map_or(0, |p| p.dropped))),
-                "vo-delayed-frame-count" => Ok(json!(0)),
-                "glsl-shaders" => Ok(st.shaders_value.clone()),
                 "loop-file" => Ok(st.loops.map_or(json!("inf"), |l| if l == 0 { json!("no") } else { json!(l) })),
                 "effect" => Ok(json!(fx.list[st.effect].id)),
                 "power" => Ok(json!(d.kms.is_on() && !scr.turning_off())),

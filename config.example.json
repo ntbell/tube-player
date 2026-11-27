@@ -21,18 +21,8 @@
     "max_gb": 5
   },
   "player": {
-    "type": "tube",
-    "socket": "/run/tube/mpv.sock",
     "render_path": "/opt/tube/bin/tube-render",
-    "render_shaders": "/opt/tube/render/shaders",
-    "extra_args": [
-      "--vo=gpu",
-      "--gpu-context=drm",
-      "--hwdec=v4l2m2m-copy",
-      "--cache=no",
-      "--demuxer-max-bytes=8MiB",
-      "--gpu-shader-cache-dir=/var/lib/tube/shader-cache"
-    ]
+    "render_shaders": "/opt/tube/render/shaders"
   },
   "display": {
     "off_command": null,

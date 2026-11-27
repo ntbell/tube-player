@@ -247,7 +247,7 @@ try:
 
     print("sequential playback")
     first = status()["current_id"]
-    ok(first == ids[0] and player.calls[-1][0] in ("play", "shader", "loops") and
+    ok(first == ids[0] and player.calls[-1][0] in ("play", "effect", "loops", "channel") and
        [c for c in player.calls if c[0] == "play"][-1][2] == 0, "plays the first clip, loops=0 (full length once)")
     order = [first]
     for _ in range(3):
@@ -306,7 +306,7 @@ try:
     print("effects + knob")
     s, j, _ = req("GET", "/api/effects")
     cat = j["catalog"]
-    ok(len(cat) == 45 and cat[0]["id"] == "none" and all(c.get("group") for c in cat), "45 effects in groups, None first")
+    ok(len(cat) == 53 and cat[0]["id"] == "none" and all(c.get("group") for c in cat), "53 effects in groups, None first")
     ok(all((p := os.path.join(os.path.dirname(fxmod.__file__), "..", "render", "shaders", c["id"] + ".frag")) and os.path.exists(p) for c in cat)
        or not os.path.isdir(os.path.join(os.path.dirname(fxmod.__file__), "..", "render")), "every effect has a renderer shader")
     s, j, _ = req("PUT", "/api/effects", {"mode": "sequential"})
@@ -316,9 +316,9 @@ try:
     ok(sorted(c["knob"] for c in cat if c["knob"]) == list(range(1, 14)), "knob positions numbered 1-13")
     ok(any(e["cost"] == "heavy" for e in cat), "heavy effects flagged")
     s, j, _ = req("PUT", "/api/effects", {"mode": "fixed", "effect_id": "bw"})
-    wait(lambda: player.shader and player.shader.endswith("bw.glsl"), "bw shader applied")
+    wait(lambda: player.effect == "bw", "bw effect applied")
     req("PUT", "/api/effects", {"effect_id": "none"})
-    wait(lambda: player.shader is None, "None effect clears the shader")
+    wait(lambda: player.effect == "none", "None effect applied")
     ok(req("PUT", "/api/effects", {"mode": "none"})[0] == 400, "no separate None mode")
     ok(req("PUT", "/api/effects", {"effect_id": "blur"})[0] == 400, "blur not available")
     ok(req("PUT", "/api/effects", {"randomizer": {"duration": {"mode": "range", "min": 9, "max": 2}}})[0] == 400, "min>max rejected")
@@ -327,7 +327,7 @@ try:
     req("POST", "/api/knob/next")
     s = req("GET", "/api/effects")[1]
     ok(s["mode"] == "fixed" and s["effect_id"] == knob[1] and s["knob_pos"] == 1, "knob next in One mode: " + s["effect_id"])
-    wait(lambda: player.shader and player.shader.endswith(knob[1] + ".glsl"), "knob effect shown on screen")
+    wait(lambda: player.effect == knob[1], "knob effect shown on screen")
     req("POST", "/api/knob/prev"); req("POST", "/api/knob/prev")
     ok(req("GET", "/api/effects")[1]["effect_id"] == knob[12], "knob wraps from position 1 to 13")
     for _ in range(13):
@@ -340,10 +340,10 @@ try:
     req("PUT", "/api/effects", {"mode": "fixed", "effect_id": knob[5]})
     req("POST", "/api/knob/next")
     ok(req("GET", "/api/effects")[1]["effect_id"] == knob[6], f"picking an effect in the UI moves the knob there ({knob[5]} -> next is {knob[6]})")
-    n0 = len([c for c in player.calls if c[0] == "shader"])
+    n0 = len([c for c in player.calls if c[0] == "effect"])
     req("PUT", "/api/effects", {"mode": "random", "randomizer": {"duration": {"mode": "fixed", "fixed": 1}}})
     time.sleep(4.5)
-    n1 = len([c for c in player.calls if c[0] == "shader"])
+    n1 = len([c for c in player.calls if c[0] == "effect"])
     ok(n1 - n0 >= 2, f"randomizer rolls effects over time ({n1 - n0} changes)")
     req("PUT", "/api/effects", {"mode": "fixed", "effect_id": "none", "randomizer": {"duration": {"mode": "range", "min": 2, "max": 20}}})
 
@@ -352,16 +352,16 @@ try:
     st2 = Store(os.path.join(_t.mkdtemp(), "db.json"))
     applied = []
 
-    def slow_apply(path):
+    def slow_apply(effect):
         time.sleep(0.4)
-        applied.append(os.path.basename(path) if path else None)
+        applied.append(effect)
 
     eng = fxmod.EffectEngine(st2, lambda: (False, "clip"), slow_apply)
     eng.start()
     eng.update({"mode": "fixed", "effect_id": "bw"})
     time.sleep(0.15)
     eng.update({"effect_id": "sepia"})
-    wait(lambda: applied and applied[-1] == "sepia.glsl", "last change wins", 5)
+    wait(lambda: applied and applied[-1] == "sepia", "last change wins", 5)
     ok(True, "a change made mid-switch is not lost")
     eng.stop()
 
@@ -385,7 +385,7 @@ try:
 
     seen = []
     eng6 = fxmod.EffectEngine(Store(os.path.join(_t.mkdtemp(), "db.json")), lambda: (False, "clip"),
-                              lambda p: seen.append(os.path.splitext(os.path.basename(p))[0] if p else "none"))
+                              seen.append)
     eng6.update({"mode": "fixed", "effect_id": "sepia"})
     eng6.update({"mode": "sequential", "randomizer": {"duration": {"mode": "fixed", "fixed": 1}}})
     eng6.start()
@@ -394,28 +394,12 @@ try:
     i = fxmod.IDS.index("sepia")
     ok(seen[:3] == [fxmod.IDS[(i + k) % len(fxmod.IDS)] for k in (1, 2, 3)], "Sequential steps through effects in list order after the chosen one: %s" % seen[:3])
 
-    calls = []
-
-    def timing_out(path):
-        calls.append(path)
-        raise PlayerTimeout("mpv didn't answer in time (30 s)")
-
-    eng3 = fxmod.EffectEngine(Store(os.path.join(_t.mkdtemp(), "db.json")), lambda: (False, "clip"), timing_out)
-    eng3.update({"mode": "fixed", "effect_id": "bw"})
-    eng3.start()
-    time.sleep(1.2)
-    ok(len(calls) == 1 and eng3.settings()["apply_error"], "a slow mpv isn't spammed with retries, and the panel is told: " + str(eng3.settings()["apply_error"])[:60])
-    eng3.update({"effect_id": "sepia"})
-    wait(lambda: len(calls) == 2, "next change is still sent", 3)
-    ok(True, "the next change is still sent")
-    eng3.stop()
-
     flaky = {"n": 0}
 
     def sometimes(path):
         flaky["n"] += 1
         if flaky["n"] < 3:
-            raise PlayerError("mpv: property unavailable")
+            raise PlayerError("player: property unavailable")
 
     eng4 = fxmod.EffectEngine(Store(os.path.join(_t.mkdtemp(), "db.json")), lambda: (False, "clip"), sometimes)
     eng4.retry_after = 0.2
@@ -427,18 +411,18 @@ try:
     idle = []
     eng5 = fxmod.EffectEngine(Store(os.path.join(_t.mkdtemp(), "db.json")), lambda: (False, None), lambda p: idle.append(p))
     eng5.start(); time.sleep(0.3)
-    ok(idle in ([], [None]) and all(x is None for x in idle), "no effects are rolled while nothing is playing")
+    ok(all(x == "none" for x in idle), "no effects are rolled while nothing is playing")
     eng5.stop()
 
-    print("background work + mpv link")
+    print("background work + renderer link")
     lp = lowprio(["echo", "hi"])
     ok((os.path.basename(lp[0]) == "nice" and lp[1:3] == ["-n", "19"]) or not __import__("shutil").which("nice"), "conversions and downloads run at the lowest priority")
     ok(lowprio(["definitely-not-installed-xyz"]) == ["definitely-not-installed-xyz"], "missing programs still report 'not installed'")
-    props = {"mpv-version": "mpv 0.35.1", "current-vo": "gpu", "hwdec-current": "v4l2m2m-copy", "path": "/x.mp4",
-             "estimated-vf-fps": 24.9, "frame-drop-count": 0, "vo-delayed-frame-count": 0, "width": 800, "height": 600}
+    props = {"version": "tube-render 9.9", "path": "/x.mp4", "estimated-vf-fps": 30.0, "frame-drop-count": 0,
+             "width": 800, "height": 600}
     seen = []
-    sock_path = os.path.join(tmp, "fake-mpv.sock")
-    mute_path = os.path.join(tmp, "mute-mpv.sock")
+    sock_path = os.path.join(tmp, "fake-render.sock")
+    mute_path = os.path.join(tmp, "mute-render.sock")
 
     def serve(path, answer):
         srv = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
@@ -476,12 +460,12 @@ try:
         timed_out = False
     except PlayerTimeout:
         timed_out = True
-    ok(timed_out and time.time() - t0 < 2, "an unresponsive mpv gives a clear timeout")
+    ok(timed_out and time.time() - t0 < 2, "an unresponsive renderer gives a clear timeout")
     lines = []
     rc = diagnose.run({"player": {"socket": sock_path}, "data_dir": os.path.join(tmp, "data")}, out=lines.append, settle=0.02, force=True)
     text = "\n".join(lines)
-    ok(rc == 0 and all(i in text for i in fxmod.IDS) and "mpv 0.35.1" in text, "diagnose tool lists every effect against a (fake) mpv")
-    ok(len([c for c in seen if c[0] == "set_property" and c[1] == "glsl-shaders"]) >= 2 * len(fxmod.IDS), "...switching each twice (cold, then warm)")
+    ok(rc == 0 and all(i in text for i in fxmod.IDS) and "tube-render 9.9" in text, "diagnose tool lists every effect against a (fake) renderer")
+    ok(len([c for c in seen if c[0] == "set_property" and c[1] == "effect"]) >= len(fxmod.IDS), "...switching to each one")
     ok(diagnose.run({"player": {"socket": sock_path}, "data_dir": os.path.join(tmp, "data")}, out=lambda *_: None, settle=0.01) in (0, 2), "diagnose is safe to run without --force")
 
     print("sleep / wake")
@@ -523,6 +507,17 @@ try:
     ok(any(c[0] == "screen" and c[1]["corner"] == 0.08 for c in player.calls[n:]), "saved fit goes to the screen at once")
     ok(req("PUT", "/api/settings", {"changes": {"screen.zoom": 5}})[0] == 400, "out-of-range fit rejected")
     req("DELETE", "/api/settings/screen.corner")
+    from datetime import datetime as _dt
+    n = len(player.calls)
+    ok(controller.clock_tick(_dt(2026, 11, 26, 20, 5)) == "8:05 PM" and ("clock", "8:05 PM", 10) in player.calls[n:],
+       "VCR clock: 8:05 PM shown for 10 s")
+    ok(controller.clock_tick(_dt(2026, 11, 27, 0, 0)) == "12:00 AM" and controller.clock_tick(_dt(2026, 11, 27, 12, 30)) == "12:30 PM",
+       "VCR clock: midnight and noon read 12:00 AM / 12:30 PM")
+    ok(controller.clock_tick(_dt(1970, 1, 1, 0, 5)) is None, "no clock before the time has synced")
+    cfg["screen"]["clock"] = False
+    ok(controller.clock_tick(_dt(2026, 11, 26, 20, 10)) is None, "no clock when it's switched off")
+    cfg["screen"]["clock"] = True
+    ok(controller.CLOCK_EVERY_S == 300 and controller.CLOCK_SHOW_S == 10, "every 5 minutes, for 10 seconds")
 
     print("youtube")
     ok(req("POST", "/api/clips/youtube", {"url": "https://example.com/watch?v=x"})[0] == 400, "non-YouTube URL rejected")
@@ -581,7 +576,7 @@ try:
     s, j, _ = req("GET", "/api/settings")
     by = {x["key"]: x for x in j["settings"]}
     ok(s == 200 and 25 <= len(j["settings"]) <= 34, f"{len(j['settings'])} meaningful settings listed")
-    ok(not any(x["locked"] for x in j["settings"]) and "display.off_command" not in by and "player.extra_args" not in by,
+    ok(not any(x["locked"] for x in j["settings"]) and "display.off_command" not in by and "transcode.video_args" not in by,
        "locked (command-running) settings aren't shown")
     ok("bind" not in by and "player.type" not in by and "thumbnail.width" not in by, "settings that aren't worth changing aren't shown")
     ok("max_upload_gb" in by and "cache.max_gb" in by and "knob.invert" in by and "transcode.fit" in by, "the useful ones are")
@@ -607,9 +602,9 @@ try:
     ok(req("PUT", "/api/settings", {"changes": {"storage": [{"name": "USB", "path": "relative", "min_free_gb": 0}]}})[0] == 400, "drive folder must be a full path")
     cfg["allow_advanced_settings"] = True
     marker = os.path.join(tmp, "display-off.marker")
-    ok(req("PUT", "/api/settings", {"changes": {"display.off_command": "touch " + marker, "player.extra_args": ["--a", " ", "--b"]}})[0] == 200, "advanced settings editable once unlocked in the config")
+    ok(req("PUT", "/api/settings", {"changes": {"display.off_command": "touch " + marker, "transcode.video_args": ["-c:v", " ", "libx264"]}})[0] == 200, "advanced settings editable once unlocked in the config")
     ok("display.off_command" in {x["key"] for x in req("GET", "/api/settings")[1]["settings"]}, "...and shown once unlocked")
-    ok(cfg["player"]["extra_args"] == ["--a", "--b"], "line lists are trimmed")
+    ok(cfg["transcode"]["video_args"] == ["-c:v", "libx264"], "line lists are trimmed")
     req("POST", "/api/power", {"state": "sleep"})
     ok(os.path.exists(marker), "edited display command runs on sleep")
     req("POST", "/api/power", {"state": "wake"})

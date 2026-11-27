@@ -1,7 +1,7 @@
 # tube
 
 A looping video player for a Raspberry Pi Zero W with a 4:3 screen and a rotary knob, run from a web panel at
-**http://tube.local**. Clips play silently with 45 live GPU effects at 30 fps (about 12% CPU).
+**http://tube.local**. Clips play silently with 53 live GPU effects at 30 fps (about 12% CPU).
 
 - **`tube/`** (Python, standard library only): web panel, clip library, conversions, YouTube, schedule, knob.
 - **`render/`** (Rust): `tube-render`, the video player. Hardware decode, frames go to the GPU without copies, one
@@ -12,7 +12,7 @@ A looping video player for a Raspberry Pi Zero W with a 4:3 screen and a rotary 
 | Tab | What's there |
 |---|---|
 | **Clips** | Upload videos or GIFs, add YouTube links, tick which clips are in the rotation, reorder, rename, delete, storage. Tap a picture to play it now. |
-| **Playback** | How clips play and how effects change: each is **One**, **Sequential** or **Random**. All 45 effects in groups, and the on-screen knob. |
+| **Playback** | How clips play and how effects change: each is **One**, **Sequential** or **Random**. All 53 effects in groups, and the on-screen knob. |
 | **Settings** | Screen schedule, all useful config values, password, restart. |
 
 Works on phones (Safari, Chrome) and desktops. Dark theme, no web fonts or images, so the Pi serves one page once.
@@ -31,7 +31,7 @@ Works on phones (Safari, Chrome) and desktops. Dark theme, no web fonts or image
   A drive with a `mount_point` is skipped while it's unplugged.
 - **Like a real TV** (Settings → TV effects): switching off squeezes the picture into a fading dot and
   cuts the video signal (most screens then turn their backlight off); switching on opens the picture up
-  from a line. A burst of static plays between clips and when the knob turns, with a green "CH 03".
+  from a line. A burst of static plays between clips and when the knob turns, with a green "CH 03". A VCR-style clock shows the time at the bottom left for 10 seconds every five minutes.
 - **Fit to the glass** (Settings → Fit to the glass): size, width, position and corner rounding, so the
   picture lines up with the tube's opening. The TV shows each slider as you drag it.
 - **Schedule:** the screen turns on and off at set times per day. An off time earlier than the on time means after
@@ -50,6 +50,7 @@ Works on phones (Safari, Chrome) and desktops. Dark theme, no web fonts or image
 | Group | Effects (knob position) |
 |---|---|
 | Retro TV | Curved CRT (2), CRT scanlines (9), VHS tape (11), Security camera, Signal loss, Film grain, Vintage |
+| Bad reception | Vertical roll, Antenna ghosting, RF interference, Weak signal, Composite bleed, Interlace, Phosphor afterglow, Picture breathing |
 | Retro computer | Game Boy (6), CGA colours, Teletext, ASCII terminal (12), LED sign, Handheld LCD, Pixelate, Posterize (10) |
 | Glitch & motion | Glitch (3), Datamosh (13), Trails (4), Motion heat, Chromatic aberration |
 | Vision | Thermal camera (7), Night vision (8), Infrared film, Neon edges (5), Oscilloscope, Hologram |
@@ -112,7 +113,7 @@ The deploy keeps the previous version on the Pi as `/opt/tube/tube.prev` and `bi
 
 - **Run locally:** `TUBE_CONFIG=config.dev.json python3 -m tube` serves http://localhost:8080 (password `dev`)
   with a mock player.
-- **Tests:** `python3 tests/smoke.py`, 155 end-to-end checks. On the Pi, run it with `TMPDIR=/var/tmp`, because
+- **Tests:** `python3 tests/smoke.py`, 170 end-to-end checks. On the Pi, run it with `TMPDIR=/var/tmp`, because
   `/tmp` is a small RAM disk there.
 - **Renderer by hand** (stop tube first, it owns the screen):
   - `tube-render --play clip.mp4 --effect vhs` plays one clip with one effect.
@@ -120,7 +121,6 @@ The deploy keeps the previous version on the Pi as `/opt/tube/tube.prev` and `bi
   - `--list-modes` lists the screen's modes; `--format nv12|yu12|rgba` picks the decoder output (default rgba).
 - **Logs:** `journalctl -u tube`.
 - **Diagnostics:** as the tube user, run `python3 -m tube.diagnose /etc/tube/config.json` for fps and drops.
-- **Fallback:** `"player": {"type": "mpv"}` brings mpv back (no effects).
 
 ## Known limits
 
