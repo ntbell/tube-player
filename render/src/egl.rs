@@ -173,7 +173,6 @@ impl Display {
     }
 
     /// Looks up an extension function (e.g. glEGLImageTargetTexture2DOES).
-    #[allow(dead_code)]
     pub fn proc_address(&self, name: &str) -> Result<P, String> {
         let c = CString::new(name).unwrap();
         let p = unsafe { (self.egl.eglGetProcAddress)(c.as_ptr()) };

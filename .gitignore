@@ -2,3 +2,28 @@ __pycache__/
 *.pyc
 dev-data/
 render/target/
+
+# Real configuration and secrets never go in the repo (config.example.json and config.dev.json do).
+/config.json
+config.local.json
+settings.json
+secret.key
+*.key
+*.pem
+.env
+*.env
+pi-state/
+
+# Media and backups stay local.
+*.mp4
+*.m4v
+*.mov
+*.mkv
+*.avi
+*.webm
+*.ogv
+*.gif
+*.part
+*.upload
+*.zip
+*.tgz

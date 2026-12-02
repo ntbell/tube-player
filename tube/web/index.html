@@ -132,6 +132,10 @@
   .fxgroup { margin-top:.9rem; }
   .fxgroup h3 { margin:0 0 .4rem; font-size:.78rem; font-weight:650; text-transform:uppercase; letter-spacing:.08em; color:var(--mute); }
   @media (max-width:420px) { .chips { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  .fxitem { display:flex; align-items:center; gap:.35rem; min-width:0; }
+  .fxitem > input { width:20px; height:20px; flex:none; margin:0; accent-color:var(--accent); }
+  .fxitem .chip { flex:1; min-width:0; }
+  .fxitem.off .chip { opacity:.5; }
   .chip { position:relative; text-align:left; display:flex; align-items:center; gap:.35rem; padding:.45rem .65rem; min-height:42px; }
   .chip .k { margin-left:auto; font-size:.72rem; color:var(--faint); font-variant-numeric:tabular-nums; }
   .chip.heavy .nm::after { content:" •"; color:var(--warn); }
@@ -178,6 +182,10 @@
   .drives th { text-align:left; font-size:.82rem; color:var(--mute); font-weight:600; padding:.2rem .4rem .2rem 0; }
   .drives td { padding:.2rem .4rem .2rem 0; }
   .drives input { width:100%; min-width:6rem; }
+  .dial { margin:0; padding:0; list-style:none; }
+  .dial .pos { width:1.6rem; text-align:right; color:var(--mute); font-variant-numeric:tabular-nums; }
+  .dial li { display:flex; gap:.4rem; align-items:center; margin-bottom:.35rem; }
+  .dial select { flex:1; min-width:0; }
 
   #toast { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(1rem + env(safe-area-inset-bottom)); width:max-content; max-width:min(440px, calc(100vw - 2rem));
            background:var(--raised); border:1px solid var(--line2); color:var(--ink); padding:.7rem 1rem; border-radius:var(--r); display:none; z-index:10; box-shadow:0 6px 24px rgba(0,0,0,.45); }
@@ -512,12 +520,17 @@ function paintActive() {                              // no re-render, so typing
 const FX_MODES = [['fixed', 'One'], ['sequential', 'Sequential'], ['random', 'Random']];
 const FX_HELP = {
   fixed: 'Shows one effect. Tap an effect to choose it.',
-  sequential: 'Steps through every effect in the order below.',
-  random: 'Picks a random effect each time. Every effect, including None, is equally likely.'
+  sequential: 'Steps through the ticked effects in the order below.',
+  random: 'Picks a random ticked effect each time; each is equally likely.'
 };
+function setOff(off) {                                 // which effects Random and Sequential skip
+  S.status.effects.off = off; lastSig.fx = null; renderFx();
+  api('PUT', '/api/effects', { off }).catch((e) => toast(e.message)).finally(refresh);
+}
 function renderFx() {
   const fx = S.status.effects; if (!fx || !S.catalog.length) return;
   const d = fx.randomizer.duration;
+  const off = new Set(fx.off || []);
   const timed = fx.mode === 'sequential' || fx.mode === 'random';
   fill($('fx'),
     h('h2', {}, 'Effects'),
@@ -534,13 +547,21 @@ function renderFx() {
         h('label', { for: 'dmRange' }, 'Randomly'),
         h('input', { type: 'number', id: 'dMin', min: 1, max: 3600, inputmode: 'numeric', value: d.min, 'aria-label': 'Shortest seconds', oninput: pushFx }), 'to',
         h('input', { type: 'number', id: 'dMax', min: 1, max: 3600, inputmode: 'numeric', value: d.max, 'aria-label': 'Longest seconds', oninput: pushFx }), 'seconds')) : null,
+    h('div', { class: 'row', style: 'margin-top:.6rem' },
+      h('button', { onclick: () => setOff([]) }, 'Include all'),
+      h('button', { onclick: () => setOff(S.catalog.map((e) => e.id)) }, 'Include none'),
+      h('span', { class: 'mute small' }, (S.catalog.length - off.size) + ' of ' + S.catalog.length + ' effects in Random and Sequential')),
     [...new Set(S.catalog.map((e) => e.group))].map((g) => h('div', { class: 'fxgroup' },
       g === 'Off' ? null : h('h3', {}, g),
-      h('div', { class: 'chips' }, S.catalog.filter((e) => e.group === g).map((e) =>
-        h('button', { class: 'chip' + (e.cost === 'heavy' ? ' heavy' : ''), 'data-id': e.id, title: e.description,
-                      onclick: () => setFx({ mode: 'fixed', effect_id: e.id }) },
-          h('span', { class: 'nm' }, e.name), e.knob ? h('span', { class: 'k', title: 'Knob position' }, e.knob) : null))))),
-    h('p', { class: 'mute small help' }, 'The ringed effect is the one on screen. Numbers are knob positions. • uses more of the Pi’s graphics chip.'),
+      h('div', { class: 'chips' }, S.catalog.filter((e) => e.group === g).map((e) => {
+        const box = h('input', { type: 'checkbox', checked: !off.has(e.id), 'aria-label': 'Include ' + e.name + ' in Random and Sequential' });
+        box.addEventListener('change', () => setOff(S.catalog.map((x) => x.id).filter((id) => (id === e.id ? !box.checked : off.has(id)))));
+        return h('div', { class: 'fxitem' + (off.has(e.id) ? ' off' : '') }, box,
+          h('button', { class: 'chip' + (e.cost === 'heavy' ? ' heavy' : ''), 'data-id': e.id, title: e.description,
+                        onclick: () => setFx({ mode: 'fixed', effect_id: e.id }) },
+            h('span', { class: 'nm' }, e.name), e.knob ? h('span', { class: 'k', title: 'Knob position' }, e.knob) : null));
+      })))),
+    h('p', { class: 'mute small help' }, 'Ticked effects are the ones Random and Sequential use; One and the knob can show any effect. The ringed effect is the one on screen. Numbers are knob positions. • uses more of the Pi’s graphics chip.'),
     h('div', { class: 'knob' },
       h('span', { class: 'mute' }, 'Knob'),
       h('button', { 'aria-label': 'Turn the knob one step back', onclick: () => knobStep(-1) }, '‹'),
@@ -558,7 +579,7 @@ function renderPlaybackTab() {
   if (changed('alerts', [st.error, st.display_error, st.player_alive, st.effects && st.effects.apply_error])) renderAlerts();
   const typing = $('pb').contains(document.activeElement) || $('fx').contains(document.activeElement);
   if (!typing && changed('pb', [st.playback, S.clips.map((c) => c.selected && c.available)])) renderPlayback();
-  const fx = st.effects, sig = [fx.mode, fx.effect_id, fx.knob_pos, fx.randomizer];
+  const fx = st.effects, sig = [fx.mode, fx.effect_id, fx.knob_pos, fx.randomizer, fx.off];
   if (!typing && changed('fx', sig)) renderFx(); else paintActive();
 }
 
@@ -607,20 +628,38 @@ function storageEditor(it) {
                 mount: h('input', { type: 'text', value: d.mount_point || '', 'aria-label': 'Mount point (optional)' }),
                 free: h('input', { type: 'number', min: 0, step: 'any', value: d.min_free_gb == null ? 0 : d.min_free_gb, 'aria-label': 'Keep free (GB)' }) };
     const tr = h('tr', {}, h('td', {}, r.name), h('td', {}, r.path), h('td', {}, r.mount), h('td', {}, r.free),
-      h('td', {}, h('button', { class: 'danger quiet', disabled: it.locked, 'aria-label': 'Remove drive', onclick: () => { rowsEl.removeChild(tr); rowRefs.splice(rowRefs.indexOf(r), 1); } }, '✕')));
+      h('td', {}, h('button', { class: 'danger quiet', 'aria-label': 'Remove drive', onclick: () => { rowsEl.removeChild(tr); rowRefs.splice(rowRefs.indexOf(r), 1); } }, '✕')));
     rowRefs.push(r); rowsEl.append(tr);
   };
   (it.value || []).forEach(addRow);
   fieldReaders[it.key] = () => rowRefs.map((r) => ({ name: r.name.value, path: r.path.value, mount_point: r.mount.value, min_free_gb: r.free.value === '' ? NaN : Number(r.free.value) }));
   return h('div', {}, h('div', { class: 'scrollx' }, h('table', { class: 'drives' },
     h('thead', {}, h('tr', {}, h('th', {}, 'Name'), h('th', {}, 'Folder'), h('th', {}, 'Mount point'), h('th', {}, 'Keep free (GB)'), h('th', {}))), rowsEl)),
-    h('button', { disabled: it.locked, style: 'margin-top:.4rem', onclick: () => addRow({ name: '', path: '', mount_point: '', min_free_gb: 0 }) }, 'Add drive'));
+    h('button', { style: 'margin-top:.4rem', onclick: () => addRow({ name: '', path: '', mount_point: '', min_free_gb: 0 }) }, 'Add drive'));
+}
+// An ordered list of effects (the knob's positions): one picker per position, reorderable.
+function effectsEditor(it) {
+  const list = h('ol', { class: 'dial' }); const rows = [];
+  const groups = [...new Set(S.catalog.map((e) => e.group))];
+  const picker = (id) => h('select', { 'aria-label': 'Effect' }, groups.map((g) => h('optgroup', { label: g },
+    S.catalog.filter((e) => e.group === g).map((e) => h('option', { value: e.id, selected: e.id === id }, e.name)))));
+  const swap = (i, j) => { [rows[i], rows[j]] = [rows[j], rows[i]]; draw(); };
+  const draw = () => list.replaceChildren(...rows.map((sel, i) => h('li', {}, h('span', { class: 'pos' }, String(i + 1)), sel,
+    h('button', { 'aria-label': 'Move earlier', disabled: i === 0, onclick: () => swap(i, i - 1) }, '↑'),
+    h('button', { 'aria-label': 'Move later', disabled: i === rows.length - 1, onclick: () => swap(i, i + 1) }, '↓'),
+    h('button', { class: 'danger quiet', 'aria-label': 'Remove', disabled: rows.length <= it.min, onclick: () => { rows.splice(i, 1); draw(); } }, '✕'))));
+  const add = (id) => { rows.push(picker(id)); draw(); };
+  (it.value || []).forEach(add);
+  fieldReaders[it.key] = () => rows.map((sel) => sel.value);
+  const unused = () => (S.catalog.find((e) => !rows.some((sel) => sel.value === e.id)) || S.catalog[0]).id;
+  return h('div', {}, list, h('button', { onclick: () => rows.length < it.max && add(unused()) }, 'Add position'));
 }
 function fieldFor(it) {
   if (it.type === 'storage') return storageEditor(it);
+  if (it.type === 'effects') return effectsEditor(it);
   let input;
   if (it.type === 'bool') { input = h('input', { type: 'checkbox', checked: !!it.value }); fieldReaders[it.key] = () => input.checked; }
-  else if (it.type === 'select') { input = h('select', {}, it.choices.map((c) => h('option', { value: c, selected: c === it.value }, c))); fieldReaders[it.key] = () => input.value; }
+  else if (it.type === 'select') { input = h('select', {}, it.choices.map((c) => h('option', { value: c, selected: c === it.value }, (it.labels || {})[c] || c))); fieldReaders[it.key] = () => input.value; }
   else if (it.type === 'lines') { input = h('textarea', { rows: Math.max(3, (it.value || []).length + 1) }, (it.value || []).join('\n')); fieldReaders[it.key] = () => input.value.split('\n'); }
   else if (it.live) {
     // A slider that previews on the TV while dragging (not saved until Save).
@@ -628,12 +667,10 @@ function fieldFor(it) {
     input = h('input', { type: 'range', min: it.min, max: it.max, step: it.step || 'any', value: it.value, 'aria-label': it.label });
     input.addEventListener('input', () => { out.textContent = input.value; previewFit(it.key, Number(input.value)); });
     fieldReaders[it.key] = () => Number(input.value);
-    input.disabled = !!it.locked;
     return h('div', { class: 'slider' }, input, out);
   }
   else if (it.type === 'int' || it.type === 'float') { input = h('input', { type: 'number', step: it.type === 'int' ? 1 : 'any', min: it.min, max: it.max, value: it.value, inputmode: it.type === 'int' ? 'numeric' : 'decimal' }); fieldReaders[it.key] = () => (input.value === '' ? NaN : Number(input.value)); }
   else { input = h('input', { type: 'text', value: it.value == null ? '' : it.value }); fieldReaders[it.key] = () => input.value; }
-  input.disabled = !!it.locked;
   return input;
 }
 // Sends slider positions to the TV at most ~8 times a second (the last one always goes).
@@ -651,13 +688,16 @@ function normalized(it, v) { return it.type === 'lines' ? v.map((x) => x.trim())
 async function saveGroup(items) {
   const changes = {};
   for (const it of items) {
-    if (it.locked) continue;
-    const v = normalized(it, fieldReaders[it.key]());
+    const v =normalized(it, fieldReaders[it.key]());
     if (it.type === 'storage') { if (!sameValue(v.map((r) => ({ ...r, mount_point: r.mount_point || undefined })), (it.value || []).map((r) => ({ ...r })))) changes[it.key] = fieldReaders[it.key](); }
     else if (!sameValue(v, it.value == null ? (it.type === 'text' ? null : it.value) : it.value)) changes[it.key] = fieldReaders[it.key]();
   }
   if (!Object.keys(changes).length) { toast('Nothing to save: no changes'); return; }
-  try { S.settings = await api('PUT', '/api/settings', { changes }); toast('Saved'); renderSettings(); } catch (e) { toast(e.message); }
+  try {
+    S.settings = await api('PUT', '/api/settings', { changes });
+    if ('knob.effects' in changes) { S.catalog = []; await ensureCatalog(); lastSig.fx = null; }  // knob numbers changed
+    toast('Saved'); renderSettings();
+  } catch (e) { toast(e.message); }
 }
 function renderSettings() {
   const st = S.settings; if (!st) return;
@@ -692,7 +732,7 @@ function renderPassword() {
       try { await api('POST', '/api/password', { current: cur.value, new: n1.value }); cur.value = n1.value = n2.value = ''; toast('Password changed'); } catch (e) { toast(e.message); }
     } }, 'Change password'));
 }
-async function loadSettings() { try { S.settings = await api('GET', '/api/settings'); renderSettings(); await loadSchedule(); } catch (e) { toast(e.message); } }
+async function loadSettings() { try { await ensureCatalog(); S.settings = await api('GET', '/api/settings'); renderSettings(); await loadSchedule(); } catch (e) { toast(e.message); } }
 async function restartTube() {
   if (!confirm('Restart tube now? The screen goes dark for a few seconds.')) return;
   try { await api('POST', '/api/restart'); } catch (e) { toast(e.message); return; }

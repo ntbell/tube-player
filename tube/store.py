@@ -13,6 +13,8 @@ DEFAULT_STATE = {
     "randomizer": {"duration": {"mode": "range", "fixed": 10, "min": 2, "max": 20}},
     "playback": {"mode": "sequential", "loops": 0, "max_seconds": None},  # sequential | random | one
     "knob_pos": 0,
+    "effects_off": [],  # unticked effects: Random and Sequential skip them
+
     # On at 8 PM every evening; off at 9 PM Monday-Thursday and at midnight on Friday-Sunday nights
     # (a sleep time earlier than the wake time means the next morning).
     "schedule": {d: {"wake": "20:00", "sleep": "21:00" if d in ("mon", "tue", "wed", "thu") else "00:00"} for d in DAYS},

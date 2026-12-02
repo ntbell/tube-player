@@ -69,17 +69,23 @@ CATALOG = [
     ("rotate180", "Rotate 180°", "light", "Flip", "Upside down and mirrored."),
 ]
 IDS = [c[0] for c in CATALOG]
+NAMES = {c[0]: c[1] for c in CATALOG}
 
-# The 13 knob positions: None and Curved CRT first, then the most interesting composite effects.
-# Kaleidoscope, Psychedelic and the plain flips stay off the dial (they're in the panel and the randomizer).
-KNOB_EFFECTS = ["none", "crt", "glitch", "trails", "neon", "gameboy", "thermal", "nightvision",
-                "scanlines", "posterize", "vhs", "ascii", "datamosh"]
-assert len(KNOB_EFFECTS) == 13 and all(e in IDS for e in KNOB_EFFECTS) and KNOB_EFFECTS[:2] == ["none", "crt"]
-assert not {"kaleidoscope", "psychedelic", "rotate180", "mirror"} & set(KNOB_EFFECTS)
+# The knob's default positions (config: knob.effects): None and Curved CRT first, then the most
+# interesting composite effects.
+DEFAULT_KNOB_EFFECTS = ["none", "crt", "glitch", "trails", "neon", "gameboy", "thermal", "nightvision",
+                        "scanlines", "posterize", "vhs", "ascii", "datamosh"]
+assert all(e in IDS for e in DEFAULT_KNOB_EFFECTS)
 
-def catalog() -> list:
+
+def knob_effects(cfg: dict) -> list:
+    """The knob's positions from the config: known effects only, else the default."""
+    return [e for e in cfg["knob"].get("effects") or [] if e in NAMES] or DEFAULT_KNOB_EFFECTS
+
+
+def catalog(dial: list) -> list:
     return [{"id": i, "name": n, "cost": c, "group": g, "description": d,
-             "knob": KNOB_EFFECTS.index(i) + 1 if i in KNOB_EFFECTS else None} for i, n, c, g, d in CATALOG]
+             "knob": dial.index(i) + 1 if i in dial else None} for i, n, c, g, d in CATALOG]
 
 
 def _num(v, lo, hi, label):
@@ -95,10 +101,11 @@ def _num(v, lo, hi, label):
 class EffectEngine:
     """Applies the chosen effect, or rolls random ones on a timer in random mode."""
 
-    def __init__(self, store, ctx, apply):
+    def __init__(self, store, ctx, apply, dial=lambda: DEFAULT_KNOB_EFFECTS):
         self.store = store
         self.ctx = ctx          # () -> (asleep, current_clip_id)
         self.apply = apply      # (effect_id) -> None
+        self.dial = dial        # () -> the knob's positions (effect ids)
         self.cv = threading.Condition()
         self._applied = "<unset>"
         self._rolled = "<none>"  # sentinel: nothing rolled yet
@@ -127,14 +134,19 @@ class EffectEngine:
     def settings(self) -> dict:
         s = self.store.state()
         return {"mode": s["effect"]["mode"], "effect_id": s["effect"]["effect_id"],
-                "randomizer": s["randomizer"], "knob_pos": s["knob_pos"], "active": self.active,
-                "apply_error": self.apply_error}
+                "randomizer": s["randomizer"], "knob_pos": s["knob_pos"], "off": s["effects_off"],
+                "active": self.active, "apply_error": self.apply_error}
 
     def update(self, patch: dict):
         s = self.store.state()
         eff = dict(s["effect"])
         rnd = {"duration": dict(s["randomizer"]["duration"])}
         pos = s["knob_pos"]
+        off = s["effects_off"]
+        if "off" in patch:
+            if not isinstance(patch["off"], list) or not set(patch["off"]) <= set(IDS):
+                raise TubeError("bad_settings", "off must be a list of effect ids.")
+            off = [i for i in IDS if i in patch["off"]]
         if "mode" in patch:
             if patch["mode"] not in ("fixed", "sequential", "random"):
                 raise TubeError("bad_settings", 'Mode must be "fixed" (One), "sequential" or "random".')
@@ -143,8 +155,8 @@ class EffectEngine:
             if patch["effect_id"] not in IDS:
                 raise TubeError("bad_settings", "Unknown effect.")
             eff["effect_id"] = patch["effect_id"]
-            if patch["effect_id"] in KNOB_EFFECTS:
-                pos = KNOB_EFFECTS.index(patch["effect_id"])  # the knob continues from here
+            if patch["effect_id"] in self.dial():
+                pos = self.dial().index(patch["effect_id"])  # the knob continues from here
         d = (patch.get("randomizer") or {}).get("duration")
         if d:
             if d.get("mode") not in ("fixed", "range"):
@@ -159,15 +171,17 @@ class EffectEngine:
                 nd["max"] = _num(d["max"], 1, 3600, "Maximum duration")
             if nd["min"] > nd["max"]:
                 raise TubeError("bad_settings", "Minimum duration can't be longer than the maximum.")
-        self.store.set_state(effect=eff, randomizer=rnd, knob_pos=pos)
+        self.store.set_state(effect=eff, randomizer=rnd, knob_pos=pos, effects_off=off)
         self.kick(reroll=True)
 
-    def knob_step(self, delta: int):
-        """One notch: move along the 13-position dial and show that effect (leaves Random mode)."""
-        pos = (self.store.state()["knob_pos"] + delta) % len(KNOB_EFFECTS)
-        self.store.set_state(knob_pos=pos, effect={"mode": "fixed", "effect_id": KNOB_EFFECTS[pos]})
-        self.active = KNOB_EFFECTS[pos]
+    def knob_step(self, delta: int) -> str:
+        """One notch along the dial: shows that effect (leaving Random mode) and returns it."""
+        dial = self.dial()
+        pos = (self.store.state()["knob_pos"] + delta) % len(dial)
+        self.store.set_state(knob_pos=pos, effect={"mode": "fixed", "effect_id": dial[pos]})
+        self.active = dial[pos]
         self.kick(reroll=True)
+        return dial[pos]
 
     def _decide(self):
         """Returns (effect_id, seconds_to_wait | None, new_dwell | None). Called with cv held."""
@@ -183,13 +197,14 @@ class EffectEngine:
             return self._rolled, (None if self._next_roll == math.inf else self._next_roll - now), None
         d = s["randomizer"]["duration"]
         dur = d["fixed"] if d["mode"] == "fixed" else random.uniform(d["min"], d["max"])
+        pool = [i for i in IDS if i not in s["effects_off"]] or ["none"]  # the ticked effects
         if eff["mode"] == "sequential":
-            # The next effect in list order, starting after the one on screen (or the chosen one).
+            # The next ticked effect in list order, after the one on screen (or the chosen one).
             cur = self._rolled if self._rolled in IDS else (self.active if self.active in IDS else eff["effect_id"])
-            self._rolled = IDS[(IDS.index(cur) + 1) % len(IDS)] if cur in IDS else IDS[0]
+            start = IDS.index(cur) + 1 if cur in IDS else 0
+            self._rolled = next(i for i in IDS[start:] + IDS[:start] if i in pool)
         else:
-            # Uniform pick over every effect (None included); repeats are allowed.
-            self._rolled = random.choice(IDS)
+            self._rolled = random.choice(pool)  # uniform; repeats allowed
         self._next_roll = math.inf  # the dwell starts once the screen has actually switched
         return self._rolled, None, dur
 

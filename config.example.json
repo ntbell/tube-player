@@ -32,6 +32,8 @@
     "enabled": false,
     "device": "/dev/input/by-path/platform-rotary@11-event",
     "invert": false,
+    "effects": ["none", "crt", "glitch", "trails", "neon", "gameboy", "thermal", "nightvision",
+                "scanlines", "posterize", "vhs", "ascii", "datamosh"],
     "events_per_notch": 1
   },
   "transcode": {

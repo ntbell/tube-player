@@ -15,8 +15,24 @@ def _tail(text: str, n: int = 400) -> str:
     return text[-n:] if len(text) > n else text
 
 
+# Playlist-style "videos" make ffmpeg open other files or URLs named inside them (a known trick for
+# reading local files into the converted output). Real clips never need them.
+_PLAYLIST_FORMATS = {"hls", "applehttp", "concat", "ffconcat"}
+
+
+def _refuse_playlists(path: str):
+    try:
+        with open(path, "rb") as f:
+            head = f.read(4096)
+    except OSError:
+        return
+    if b"#EXTM3U" in head or head.lstrip().startswith((b"ffconcat", b"#EXT")):
+        raise TubeError("unsupported_format", "This file is a playlist, not a video.", 415)
+
+
 def probe(path: str, cfg: dict) -> dict:
     t = cfg["transcode"]
+    _refuse_playlists(path)
     cmd = [t["ffprobe"], "-v", "error", "-print_format", "json", "-show_streams", "-show_format", path]
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
@@ -28,6 +44,8 @@ def probe(path: str, cfg: dict) -> dict:
         raise TubeError("unsupported_format",
                         "This file isn't a video or animation ffmpeg can read: " + _tail(out.stderr.replace(path, "the file"), 200), 415)
     data = json.loads(out.stdout or "{}")
+    if set(str(data.get("format", {}).get("format_name", "")).split(",")) & _PLAYLIST_FORMATS:
+        raise TubeError("unsupported_format", "This file is a playlist, not a video.", 415)
     v = next((s for s in data.get("streams", []) if s.get("codec_type") == "video"), None)
     if not v:
         raise TubeError("unsupported_format", "No video found in this file.", 415)

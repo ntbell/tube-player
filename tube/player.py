@@ -34,6 +34,18 @@ def connect(sock_path: str, wait: float = 0.0) -> socket.socket:
             time.sleep(0.2)
 
 
+def _messages(buf: bytes) -> tuple[list, bytes]:
+    """Splits the complete JSON lines off `buf`: (messages, the incomplete rest)."""
+    *lines, rest = buf.split(b"\n")
+    msgs = []
+    for line in lines:
+        try:
+            msgs.append(json.loads(line))
+        except ValueError:
+            pass
+    return msgs, rest
+
+
 def ipc_command(sock_path: str, command: list, timeout: float = 4.0, connect_wait: float = 0.0, rid: int = 1):
     """Sends one command to tube-render's JSON socket and returns its reply data."""
     s = connect(sock_path, connect_wait)
@@ -48,13 +60,8 @@ def ipc_command(sock_path: str, command: list, timeout: float = 4.0, connect_wai
                 break
             if not chunk:
                 break
-            buf += chunk
-            while b"\n" in buf:
-                line, buf = buf.split(b"\n", 1)
-                try:
-                    msg = json.loads(line)
-                except ValueError:
-                    continue
+            msgs, buf = _messages(buf + chunk)
+            for msg in msgs:
                 if msg.get("request_id") == rid:
                     if msg.get("error") != "success":
                         raise PlayerError(f"player: {msg.get('error')}")
@@ -108,7 +115,7 @@ class MockPlayer:
             self.file = None
         self.calls.append(("power", on))
 
-    def channel_change(self, static_ms=0, label=None):
+    def channel_change(self, static_ms=0, label=None, label_secs=3.0):
         self.calls.append(("channel", static_ms, label))
 
     def show_clock(self, text, secs):
@@ -128,9 +135,8 @@ class MockPlayer:
 
 
 class TubePlayer:
-    """Keeps tube-render (render/ in this repo) running and drives it over its JSON socket: hardware
-    decode, live GPU effects (all precompiled, so switching is instant) and the old-TV touches.
-    If it exits it's restarted with the same clip, effect, screen settings and power state."""
+    """Runs tube-render (render/) and drives it over its JSON socket. If it exits, it's restarted
+    with the same clip, effect, screen settings and power state."""
 
     def __init__(self, cfg: dict):
         self.pc = cfg["player"]
@@ -186,7 +192,7 @@ class TubePlayer:
                     log.exception("couldn't restore the player")
 
     def _events(self):
-        """Listens on its own connection for end-of-file events (a clip finished all its loops)."""
+        """Listens on its own connection for events: a clip's picture is up, or it has ended."""
         while not self._closing:
             s = None
             try:
@@ -197,21 +203,12 @@ class TubePlayer:
                     chunk = s.recv(65536)
                     if not chunk:
                         break
-                    buf += chunk
-                    while b"\n" in buf:
-                        line, buf = buf.split(b"\n", 1)
-                        try:
-                            msg = json.loads(line)
-                        except ValueError:
-                            continue
-                        if msg.get("event") == "end-file" and msg.get("reason") in ("eof", "error"):
-                            cb = self.on_end
-                            if cb:
-                                cb(msg["reason"])
-                        elif msg.get("event") == "video-start":
-                            cb = self.on_start
-                            if cb:
-                                cb()
+                    msgs, buf = _messages(buf + chunk)
+                    for msg in msgs:
+                        if msg.get("event") == "end-file" and msg.get("reason") in ("eof", "error") and self.on_end:
+                            self.on_end(msg["reason"])
+                        elif msg.get("event") == "video-start" and self.on_start:
+                            self.on_start()
             except Exception as e:
                 log.debug("player event listener: %s", e)
             finally:
@@ -250,11 +247,11 @@ class TubePlayer:
             self._file = None
         self._cmd("set_property", "power", bool(on))
 
-    def channel_change(self, static_ms=0, label=None):
+    def channel_change(self, static_ms=0, label=None, label_secs=3.0):
         if static_ms:
             self._cmd("set_property", "static", int(static_ms))
         if label:
-            self._cmd("set_property", "label", str(label))
+            self._cmd("set_property", "label", {"text": str(label), "secs": float(label_secs)})
 
     def show_clock(self, text, secs):
         self._cmd("set_property", "clock", {"text": str(text), "secs": float(secs)})

@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import copy
 import hmac
-import os
 
-from . import config
+from . import config, effects
 from .util import TubeError
 
 FIT = ["stretch", "fit", "fill"]
@@ -57,18 +57,39 @@ SCHEMA = [
     S("knob.enabled", "Use the hardware knob", "Knob", "bool", restart=True),
     S("knob.device", "Knob input device", "Knob", "text", "For example /dev/input/by-path/platform-rotary@11-event",
       restart=True, nullable=True),
+    S("knob.effects", "Knob positions", "Knob", "effects",
+      "The effect at each click of the knob, in order; it wraps around after the last one.", min=2, max=24),
     S("knob.invert", "Reverse the knob's direction", "Knob", "bool"),
-    S("knob.events_per_notch", "Encoder steps per click", "Knob", "int",
-      "Raise it if one click moves the dial more than one position.", min=1, max=8),
+    S("knob.events_per_notch", "Steps that must agree per click", "Knob", "int",
+      "A click changes channel once this many of its steps go the same way. 2 ignores a stray step when you reverse direction (geared knobs); 1 reacts to the very first step.",
+      min=1, max=8),
+    S("knob.debounce_ms", "Ignore contact bounce for (ms)", "Knob", "int",
+      "A click counts once; its extra signals are ignored until the knob has been still this long. Raise it if one click sometimes jumps two channels; lower it if quick turns miss clicks.",
+      min=0, max=500),
     S("screen.power_animation", "Old-TV switch on and off", "TV effects", "bool",
       "Switching off squeezes the picture into a bright dot; switching on opens it up from a line."),
     S("screen.static_ms", "Static between clips (ms)", "TV effects", "int",
       "A burst of static when the next clip starts, like changing channels. 0 cuts straight to it.", min=0, max=3000),
-    S("screen.knob_static", "Static when the knob turns", "TV effects", "bool"),
-    S("screen.channel_label", "Show the channel number when the knob turns", "TV effects", "bool",
-      "A green “CH 03” at the top right for a few seconds; the number is the knob position."),
-    S("screen.clock", "VCR clock", "TV effects", "bool",
-      "Shows the time at the bottom left for 10 seconds every five minutes (on the hour, :05, :10…)."),
+    S("screen.effect_label", "Show the effect's name when the knob turns", "TV effects", "bool",
+      "In green at the top right. Only for the knob: Random and Sequential changes don't show it."),
+    S("screen.label_secs", "Effect name shows for (seconds)", "TV effects", "float", min=0.5, max=10, step=0.5),
+    S("screen.clock", "VCR clock", "TV effects", "bool", "Shows the time at the bottom left now and then."),
+    S("screen.clock_every_min", "Clock every (minutes)", "TV effects", "int",
+      "On the wall clock's marks: 5 means on the hour, :05, :10…", min=1, max=60),
+    S("screen.clock_secs", "Clock shows for (seconds)", "TV effects", "int", min=1, max=60),
+    S("screen.clock_24h", "24-hour clock", "TV effects", "bool"),
+    S("on_wake.reset", "Start fresh every time the screen turns on", "Switching on", "bool",
+      "Turning the screen on (schedule, button or knob) puts clips and effects back to the modes below. "
+      "The chosen effect, knob position, ticks and settings are kept."),
+    S("on_wake.clip_mode", "Clips", "Switching on", "select", choices=["sequential", "random", "one"],
+      labels={"sequential": "Sequential", "random": "Random", "one": "One"}),
+    S("on_wake.repeats", "Repeats", "Switching on", "int", "Extra plays of each clip after the first.", min=0, max=100000),
+    S("on_wake.time_limit_s", "Time limit (seconds)", "Switching on", "int",
+      "0 means none. Random always needs one: 60 s if this is 0.", min=0, max=86400),
+    S("on_wake.effect_mode", "Effects", "Switching on", "select", choices=["random", "sequential", "fixed"],
+      labels={"random": "Random", "sequential": "Sequential", "fixed": "One"}),
+    S("on_wake.effect_min_s", "Change effects every (shortest, seconds)", "Switching on", "float", min=1, max=3600),
+    S("on_wake.effect_max_s", "Change effects every (longest, seconds)", "Switching on", "float", min=1, max=3600),
     S("screen.wake_delay_s", "Wait after switching on (seconds)", "TV effects", "float",
       "Screens take a moment to find the signal; the picture starts after this, so the switch-on isn't missed.",
       min=0, max=10, step=0.1),
@@ -172,6 +193,15 @@ def validate(spec, value, used_roots=frozenset()):
         return [x for x in (v.strip() for v in value) if x]
     if kind == "storage":
         return _validate_storage(value, label, used_roots)
+    if kind == "effects":
+        if not isinstance(value, list) or not spec["min"] <= len(value) <= spec["max"]:
+            raise TubeError("bad_settings", f"{label}: pick {spec['min']} to {spec['max']} effects.")
+        unknown = [v for v in value if v not in effects.NAMES]
+        if unknown:
+            raise TubeError("bad_settings", f"{label}: unknown effect {unknown[0]!r}.")
+        if len(set(value)) != len(value):
+            raise TubeError("bad_settings", f"{label}: each effect can only be on the knob once.")
+        return list(value)
     raise TubeError("bad_settings", f"{label}: unsupported setting type.")
 
 
@@ -196,7 +226,7 @@ class Settings:
                 continue  # only list what can be meaningfully changed here
             items.append({**spec, "value": config.get_path(self.cfg, key),
                           "file_value": config.get_path(self.cfg["_file_values"], key),
-                          "overridden": key in self.cfg["_overrides"], "locked": False})
+                          "overridden": key in self.cfg["_overrides"]})
         return {"settings": items, "restart_pending": sorted(self.pending_restart),
                 "advanced_unlocked": self._unlocked()}
 
@@ -238,7 +268,6 @@ class Settings:
             raise TubeError("bad_settings", f"Unknown setting: {key}.")
         if spec["advanced"] and not self._unlocked():
             raise TubeError("locked", "That setting is locked.", 403)
-        import copy
         config.set_path(self.cfg, key, copy.deepcopy(config.get_path(self.cfg["_file_values"], key)))
         self.cfg["_overrides"].pop(key, None)
         config.save_overrides(self.cfg)

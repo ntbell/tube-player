@@ -133,7 +133,7 @@ impl Playback {
         self.recent.len()
     }
 
-    /// `loops` = extra passes after the current one (mpv's loop-file); None = forever.
+    /// `loops` = extra passes after the current one; None = forever.
     pub fn set_loops(&mut self, loops: Option<u64>) {
         self.loops_left = loops;
         if self.input_done && loops != Some(0) {

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shutil
+import threading
 import uuid
 
 
@@ -18,8 +19,16 @@ class Canceled(Exception):
     pass
 
 
+def after(seconds: float, fn, *args) -> threading.Timer:
+    """Runs fn(*args) once, `seconds` from now, on a daemon thread."""
+    t = threading.Timer(seconds, fn, args)
+    t.daemon = True
+    t.start()
+    return t
+
+
 def lowprio(cmd: list) -> list:
-    """Run background work (conversions, yt-dlp) at the lowest priority so it can't starve playback on a one-core Pi."""
+    """Background work (conversions, yt-dlp) at the lowest priority, so it can't starve playback."""
     nice = shutil.which("nice")
     if nice and shutil.which(cmd[0]):
         return [nice, "-n", "19", *cmd]

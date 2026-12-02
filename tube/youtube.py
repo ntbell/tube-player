@@ -117,7 +117,8 @@ def evict(cache_dir: str, max_bytes: int, keep: set):
         files = [os.path.join(cache_dir, f) for f in os.listdir(cache_dir)]
     except FileNotFoundError:
         return
-    files = [f for f in files if os.path.isfile(f)]
+    # Only tube's own cached videos: whatever folder the setting points at, nothing else is touched.
+    files = [f for f in files if f.endswith(CACHE_SUFFIX) and os.path.isfile(f)]
     total = sum(os.path.getsize(f) for f in files)
     for f in sorted(files, key=os.path.getmtime):
         if total <= max_bytes:

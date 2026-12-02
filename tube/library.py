@@ -286,10 +286,11 @@ class Library:
     @staticmethod
     def _remove(*paths):
         for p in paths:
-            try:
-                os.remove(p)
-            except OSError:
-                pass
+            if p:
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
 
     # ---- youtube -------------------------------------------------------
     def add_youtube(self, url: str) -> dict:
@@ -315,13 +316,7 @@ class Library:
             return
         if self.on_before_remove:
             self.on_before_remove(clip_id)
-        if clip.get("type") == "youtube":
-            p = self.cached_path(clip["yt_id"])
-            self._remove(*([p] if p else []))
-        else:
-            p = self.clip_path(clip)
-            self._remove(*([p] if p else []))
-        self._remove(self.thumb_path(clip_id))
+        self._remove(self.clip_path(clip), self.thumb_path(clip_id))  # a YouTube clip's path is its cache file
         self.store.delete(clip_id)
 
     def cancel_all(self) -> int:

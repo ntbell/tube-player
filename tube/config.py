@@ -4,6 +4,8 @@ import copy
 import json
 import os
 
+from .effects import DEFAULT_KNOB_EFFECTS
+
 DEFAULTS = {
     "bind": "0.0.0.0",
     "port": 80,
@@ -30,13 +32,22 @@ DEFAULTS = {
     "screen": {
         "power_animation": True,  # collapse to a dot when switching off, open up from a line when switching on
         "static_ms": 400,         # static between clips (0 = a plain cut)
-        "knob_static": True,      # a burst of static when the knob changes channel
-        "channel_label": True,    # "CH 03" at the top right when the knob turns
-        "clock": True,            # VCR-style time at the bottom left, 10 s every 5 minutes
+        "effect_label": True,     # the effect's name at the top right when the knob turns...
+        "label_secs": 3.0,        # ...for this long
+        "clock": True,            # VCR-style time at the bottom left...
+        "clock_every_min": 5,     # ...on every 5-minute mark of the wall clock...
+        "clock_secs": 10,         # ...for 10 seconds
+        "clock_24h": False,
         "wake_delay_s": 1.5,      # after switching on, give the screen time to find the signal
         "zoom": 1.0, "stretch": 1.0, "x": 0.0, "y": 0.0, "corner": 0.0,
     },
-    "knob": {"enabled": False, "device": None, "invert": False, "events_per_notch": 1},
+    # Every switch-on starts fresh: clips and effects go back to these (time_limit_s 0 = none).
+    "on_wake": {"reset": True, "clip_mode": "sequential", "repeats": 0, "time_limit_s": 0,
+                "effect_mode": "random", "effect_min_s": 2, "effect_max_s": 20},
+    # effects: the effect at each knob position, in order. events_per_notch: steps that must agree
+    # before a click counts. debounce_ms: the stillness that ends a click.
+    "knob": {"enabled": False, "device": None, "invert": False, "effects": list(DEFAULT_KNOB_EFFECTS),
+             "events_per_notch": 1, "debounce_ms": 80},
     "transcode": {
         "ffmpeg": "ffmpeg",
         "ffprobe": "ffprobe",

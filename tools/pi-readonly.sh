@@ -6,7 +6,7 @@
 #     already holds the clips and YouTube cache: /mnt/usb/tube/state, mounted at /var/lib/tube.
 #     tube won't start without the USB drive.
 #   - tube-persist copies a deploy (/opt/tube) onto the SD card itself, then reboots;
-#     deploy.ps1 runs it (sudoers lets <your-user> run it without a password).
+#     deploy.ps1 runs it (sudoers lets your account run it without a password).
 # Takes effect after a reboot. Undo:  sudo mount -o remount,rw /boot/firmware, delete
 # "overlayroot=tmpfs:recurse=0 " from /boot/firmware/cmdline.txt, reboot; then (now writable) remove the
 # /var/lib/tube line from /etc/fstab, copy /mnt/usb/tube/state back, and drop ",ro" for /boot/firmware.
@@ -82,8 +82,9 @@ fi
 readonly_again || true
 EOF
 chmod 755 /usr/local/sbin/tube-persist
-if ! grep -q tube-persist /etc/sudoers.d/tube-dev 2>/dev/null; then
-    echo "<your-user> ALL=(root) NOPASSWD: /usr/local/sbin/tube-persist" >> /etc/sudoers.d/tube-dev
+DEV_USER="${DEV_USER:-${SUDO_USER:-}}"
+if [ -n "$DEV_USER" ] && [ "$DEV_USER" != root ] && ! grep -q tube-persist /etc/sudoers.d/tube-dev 2>/dev/null; then
+    echo "$DEV_USER ALL=(root) NOPASSWD: /usr/local/sbin/tube-persist" >> /etc/sudoers.d/tube-dev
     visudo -cf /etc/sudoers.d/tube-dev
 fi
 

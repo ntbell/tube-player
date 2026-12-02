@@ -35,7 +35,7 @@ fn run() -> Result<(), String> {
     let mut list = false;
     let mut play = None;
     let mut daemon_mode = false;
-    let mut socket = "/run/tube/mpv.sock".to_string();
+    let mut socket = "/run/tube/render.sock".to_string();
     let mut opt = player::Options {
         // RGBA: the decoder converts YUV once in its own hardware. With NV12 the GPU redoes the YUV
         // maths on every texture read, so multi-tap effects cost up to 25% more (neon 16.0 -> 12.0 ms).

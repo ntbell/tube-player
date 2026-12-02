@@ -1,5 +1,4 @@
-//! Daemon mode: tube's Python app drives the renderer over a Unix socket with JSON lines (the shape
-//! of mpv's IPC, which tube used before):
+//! Daemon mode: tube's Python app drives the renderer over a Unix socket, one JSON object per line:
 //!   {"command": ["loadfile", path, "replace"], "request_id": 1}
 //!   {"command": ["stop"]}
 //!   {"command": ["set_property", "loop-file", "inf" | "no" | N]}
@@ -9,10 +8,11 @@
 //!   {"command": ["set_property", "power", true | false]}           screen signal on / off (animated)
 //!   {"command": ["set_property", "power-animation", true | false]}
 //!   {"command": ["set_property", "static", ms]}                    static over the picture for ms
-//!   {"command": ["set_property", "label", "CH 03"]}                channel label for a few seconds
+//!   {"command": ["set_property", "label", {"text": "Curved CRT", "secs": 3}]}   green label, top right
 //!   {"command": ["set_property", "clock", {"text": "8:05 PM", "secs": 10}]}   VCR clock, bottom left
 //!   {"command": ["set_property", "screen-fit", {"zoom", "stretch", "x", "y", "corner"}]}
 //! Replies: {"request_id": 1, "error": "success", "data": ...}. Events go to every client:
+//!   {"event": "video-start"}                                       the new clip's first frame is up
 //!   {"event": "end-file", "reason": "eof" | "error"}
 
 use std::io::{ErrorKind, Read, Write};
@@ -57,7 +57,7 @@ impl Client {
 }
 
 struct State {
-    /// A loadfile is answered at once (like mpv) and the clip opened right after the replies go out,
+    /// A loadfile is answered at once and the clip opened right after the replies go out,
     /// so a slow open (first-time effect warm-up, a busy Pi) never times out the caller.
     load: Option<String>,
     effect: usize,
@@ -358,7 +358,10 @@ fn handle(
                 Ok(Value::Null)
             }
             "label" => {
-                scr.show_label(arg(2)?.as_str().ok_or("invalid value")?, 3.0);
+                // "text", or {"text", "secs"} (default 3 s).
+                let v = arg(2)?;
+                let text = v.as_str().or_else(|| v.get("text").and_then(Value::as_str)).ok_or("invalid value")?;
+                scr.show_label(text, num(v, "secs", 3.0, 0.0, 60.0));
                 Ok(Value::Null)
             }
             "screen-fit" => {

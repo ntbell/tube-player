@@ -2,25 +2,26 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import signal
-import threading
 import http.cookies
 import ipaddress
 import json
 import logging
 import os
 import re
+import signal
 import socket
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import effects
-from .util import TubeError
+from .player import FIT_KEYS
+from .util import TubeError, after
 
 log = logging.getLogger("tube.server")
 WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 COOKIE = "tube_session"
+DEFAULT_PASSWORDS = {"", "change-me"}  # the example config's: never accepted for sign-in
 
 ROUTES = [
     ("GET", r"^/api/state$", "state"),
@@ -81,9 +82,12 @@ class App:
             # Changing the password also invalidates every remembered device.
             self.key = hashlib.sha256(f.read() + self.cfg["password"].encode()).digest()
 
-    def token(self) -> str:
-        exp = str(int(time.time() + self.cfg["session_days"] * 86400))
-        return exp + "." + hmac.new(self.key, exp.encode(), hashlib.sha256).hexdigest()
+    def session_cookie(self) -> str:
+        """A signed, expiring sign-in cookie (Set-Cookie value)."""
+        age = self.cfg["session_days"] * 86400
+        exp = str(int(time.time() + age))
+        tok = exp + "." + hmac.new(self.key, exp.encode(), hashlib.sha256).hexdigest()
+        return f"{COOKIE}={tok}; Max-Age={age}; Path=/; HttpOnly; SameSite=Strict"
 
     def token_ok(self, tok: str) -> bool:
         exp, _, sig = (tok or "").partition(".")
@@ -186,19 +190,23 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- auth ----------------------------------------------------------
     def h_login(self):
+        if self.app.cfg["password"] in DEFAULT_PASSWORDS:
+            raise TubeError("set_password", 'Set a password first: change "password" in /etc/tube/config.json '
+                            "and restart tube. The example password can't be used to sign in.", 403)
         ip = self.client_address[0]
-        recent = [t for t in self.app.failures.get(ip, []) if time.time() - t < 300]
+        now = time.time()
+        recent = [t for t in self.app.failures.get(ip, []) if now - t < 300]
         if len(recent) >= 8:
             raise TubeError("rate_limited", "Too many wrong passwords. Wait a few minutes and try again.", 429)
         given = str(self._body().get("password", "")).encode()
         if not hmac.compare_digest(given, self.app.cfg["password"].encode()):
-            recent.append(time.time())
+            recent.append(now)
+            if len(self.app.failures) > 256:  # forget stale addresses so the table can't grow without end
+                self.app.failures = {k: v for k, v in self.app.failures.items() if v and now - v[-1] < 300}
             self.app.failures[ip] = recent
             raise TubeError("bad_password", "Wrong password.", 401)
         self.app.failures.pop(ip, None)
-        age = self.app.cfg["session_days"] * 86400
-        self._json({"ok": True}, headers={
-            "Set-Cookie": f"{COOKIE}={self.app.token()}; Max-Age={age}; Path=/; HttpOnly; SameSite=Strict"})
+        self._json({"ok": True}, headers={"Set-Cookie": self.app.session_cookie()})
 
     # ---- read endpoints ------------------------------------------------
     def h_status(self):
@@ -239,7 +247,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- effects -------------------------------------------------------
     def h_effects_get(self):
-        self._json({"catalog": effects.catalog(), "knob_effects": effects.KNOB_EFFECTS,
+        dial = effects.knob_effects(self.app.cfg)
+        self._json({"catalog": effects.catalog(dial), "knob_effects": dial,
                     **self.app.controller.effects.settings()})
 
     def h_effects_put(self):
@@ -330,9 +339,8 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"schedule": sc.get(), "clock": sc.clock_info()})
 
     def h_schedule_put(self):
-        sc = self.app.scheduler
-        sc.update(self._body())
-        self._json({"schedule": sc.get(), "clock": sc.clock_info()})
+        self.app.scheduler.update(self._body())
+        self.h_schedule_get()
 
     def h_settings_get(self):
         self._json(self.app.settings.describe())
@@ -346,14 +354,12 @@ class Handler(BaseHTTPRequestHandler):
     def h_password(self):
         b = self._body()
         self.app.settings.change_password(str(b.get("current", "")), str(b.get("new", "")))
-        age = self.app.cfg["session_days"] * 86400
-        # Other devices are signed out; this one gets a fresh cookie.
-        self._json({"ok": True}, headers={
-            "Set-Cookie": f"{COOKIE}={self.app.token()}; Max-Age={age}; Path=/; HttpOnly; SameSite=Strict"})
+        # Every other device is signed out; this one gets a fresh cookie.
+        self._json({"ok": True}, headers={"Set-Cookie": self.app.session_cookie()})
 
     def h_restart(self):
         self._json({"ok": True, "message": "Restarting. The panel will be back in a few seconds."})
-        threading.Timer(0.5, lambda: os.kill(os.getpid(), signal.SIGTERM)).start()
+        after(0.5, lambda: os.kill(os.getpid(), signal.SIGTERM))  # systemd starts it again
 
     # ---- control -------------------------------------------------------
     def h_knob(self, direction):
@@ -373,7 +379,7 @@ class Handler(BaseHTTPRequestHandler):
     def h_screen_preview(self):
         """Shows picture-fit values on the TV without saving them (the sliders in Settings)."""
         body = self._body()
-        fit = {k: body[k] for k in ("zoom", "stretch", "x", "y", "corner")
+        fit = {k: body[k] for k in FIT_KEYS
                if isinstance(body.get(k), (int, float)) and not isinstance(body.get(k), bool)}
         if not fit:
             raise TubeError("bad_settings", "Nothing to preview.")

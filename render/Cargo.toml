@@ -2,7 +2,7 @@
 name = "tube-render"
 version = "0.1.0"
 edition = "2021"
-description = "Zero-copy H.264 player with live GLES2 effects for the Pi Zero W (replaces mpv for tube)"
+description = "Zero-copy H.264 player with live GLES2 effects for the Raspberry Pi Zero W"
 
 [dependencies]
 serde_json = "1"
