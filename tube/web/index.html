@@ -132,13 +132,22 @@
   .fxgroup { margin-top:.9rem; }
   .fxgroup h3 { margin:0 0 .4rem; font-size:.78rem; font-weight:650; text-transform:uppercase; letter-spacing:.08em; color:var(--mute); }
   @media (max-width:420px) { .chips { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-  .fxitem { display:flex; align-items:center; gap:.35rem; min-width:0; }
-  .fxitem > input { width:20px; height:20px; flex:none; margin:0; accent-color:var(--accent); }
+  .fxitem { position:relative; min-width:0; display:flex; }
   .fxitem .chip { flex:1; min-width:0; }
-  .fxitem.off .chip { opacity:.5; }
+  .pool .fxitem .chip { padding-left:2.25rem; }
+  .pool .fxitem.off .chip { opacity:.5; }
+  .tick { position:absolute; left:0; top:0; bottom:0; width:2.25rem; display:grid; place-items:center; cursor:pointer; }
+  .tick input { width:18px; height:18px; margin:0; accent-color:var(--accent); cursor:pointer; }
   .chip { position:relative; text-align:left; display:flex; align-items:center; gap:.35rem; padding:.45rem .65rem; min-height:42px; }
+  .chip .nm { min-width:0; line-height:1.25; hyphens:auto; -webkit-hyphens:auto; overflow-wrap:break-word; }
+  @media (max-width:360px) {
+    .chip { padding-right:.45rem; font-size:.88rem; }
+    .chip .k { position:absolute; top:2px; right:5px; font-size:.62rem; }  /* the name gets the full width */
+    .pool .fxitem .chip { padding-left:2rem; } .tick { width:2rem; }
+  }
+  .grp { display:inline-flex; gap:.5rem; align-items:center; white-space:nowrap; }
   .chip .k { margin-left:auto; font-size:.72rem; color:var(--faint); font-variant-numeric:tabular-nums; }
-  .chip.heavy .nm::after { content:" •"; color:var(--warn); }
+  .chip.heavy .nm::after { content:"\00a0•"; color:var(--warn); }  /* no-break space: the dot stays with the name */
   .chip.sel { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
   .chip.sel .k { color:rgba(31,12,0,.65); }
   .chip.sel.heavy .nm::after { color:var(--on-accent); }
@@ -523,6 +532,8 @@ const FX_HELP = {
   sequential: 'Steps through the ticked effects in the order below.',
   random: 'Picks a random ticked effect each time; each is equally likely.'
 };
+// Long words may break before their last five letters ("Oscillo-scope"), with a hyphen only if they must.
+const softHyphens = (s) => s.replace(/[A-Za-z]{10,}/g, (w) => w.slice(0, -5) + '­' + w.slice(-5));
 function setOff(off) {                                 // which effects Random and Sequential skip
   S.status.effects.off = off; lastSig.fx = null; renderFx();
   api('PUT', '/api/effects', { off }).catch((e) => toast(e.message)).finally(refresh);
@@ -541,27 +552,30 @@ function renderFx() {
       h('div', { class: 'field' },
         h('input', { type: 'radio', name: 'dm', id: 'dmFixed', value: 'fixed', checked: d.mode === 'fixed', onchange: pushFx }),
         h('label', { for: 'dmFixed' }, 'Every'),
-        h('input', { type: 'number', id: 'dFixed', min: 1, max: 3600, inputmode: 'numeric', value: d.fixed, 'aria-label': 'Seconds between changes', oninput: pushFx }), 'seconds'),
+        h('span', { class: 'grp' }, h('input', { type: 'number', id: 'dFixed', min: 1, max: 3600, inputmode: 'numeric', value: d.fixed, 'aria-label': 'Seconds between changes', oninput: pushFx }), 'seconds')),
       h('div', { class: 'field' },
         h('input', { type: 'radio', name: 'dm', id: 'dmRange', value: 'range', checked: d.mode === 'range', onchange: pushFx }),
         h('label', { for: 'dmRange' }, 'Randomly'),
-        h('input', { type: 'number', id: 'dMin', min: 1, max: 3600, inputmode: 'numeric', value: d.min, 'aria-label': 'Shortest seconds', oninput: pushFx }), 'to',
-        h('input', { type: 'number', id: 'dMax', min: 1, max: 3600, inputmode: 'numeric', value: d.max, 'aria-label': 'Longest seconds', oninput: pushFx }), 'seconds')) : null,
-    h('div', { class: 'row', style: 'margin-top:.6rem' },
+        h('input', { type: 'number', id: 'dMin', min: 1, max: 3600, inputmode: 'numeric', value: d.min, 'aria-label': 'Shortest seconds', oninput: pushFx }),
+        h('span', { class: 'grp' }, 'to',
+          h('input', { type: 'number', id: 'dMax', min: 1, max: 3600, inputmode: 'numeric', value: d.max, 'aria-label': 'Longest seconds', oninput: pushFx }), 'seconds'))) : null,
+    timed ? h('div', { class: 'row', style: 'margin-top:.6rem' },
       h('button', { onclick: () => setOff([]) }, 'Include all'),
       h('button', { onclick: () => setOff(S.catalog.map((e) => e.id)) }, 'Include none'),
-      h('span', { class: 'mute small' }, (S.catalog.length - off.size) + ' of ' + S.catalog.length + ' effects in Random and Sequential')),
-    [...new Set(S.catalog.map((e) => e.group))].map((g) => h('div', { class: 'fxgroup' },
+      h('span', { class: 'mute small' }, (S.catalog.length - off.size) + ' of ' + S.catalog.length + ' ticked')) : null,
+    h('div', { class: timed ? 'pool' : '' }, [...new Set(S.catalog.map((e) => e.group))].map((g) => h('div', { class: 'fxgroup' },
       g === 'Off' ? null : h('h3', {}, g),
       h('div', { class: 'chips' }, S.catalog.filter((e) => e.group === g).map((e) => {
-        const box = h('input', { type: 'checkbox', checked: !off.has(e.id), 'aria-label': 'Include ' + e.name + ' in Random and Sequential' });
+        // The tick sits over the button's left edge (a sibling: a checkbox can't live inside a button).
+        const box = h('input', { type: 'checkbox', checked: !off.has(e.id), 'aria-label': 'Include ' + e.name });
         box.addEventListener('change', () => setOff(S.catalog.map((x) => x.id).filter((id) => (id === e.id ? !box.checked : off.has(id)))));
-        return h('div', { class: 'fxitem' + (off.has(e.id) ? ' off' : '') }, box,
+        return h('div', { class: 'fxitem' + (off.has(e.id) ? ' off' : '') },
           h('button', { class: 'chip' + (e.cost === 'heavy' ? ' heavy' : ''), 'data-id': e.id, title: e.description,
                         onclick: () => setFx({ mode: 'fixed', effect_id: e.id }) },
-            h('span', { class: 'nm' }, e.name), e.knob ? h('span', { class: 'k', title: 'Knob position' }, e.knob) : null));
-      })))),
-    h('p', { class: 'mute small help' }, 'Ticked effects are the ones Random and Sequential use; One and the knob can show any effect. The ringed effect is the one on screen. Numbers are knob positions. • uses more of the Pi’s graphics chip.'),
+            h('span', { class: 'nm' }, softHyphens(e.name)), e.knob ? h('span', { class: 'k', title: 'Knob position' }, e.knob) : null),
+          timed ? h('label', { class: 'tick' }, box) : null);
+      }))))),
+    h('p', { class: 'mute small help' }, (timed ? 'Only ticked effects are used. ' : '') + 'The ringed effect is the one on screen. Numbers are knob positions. • uses more of the Pi’s graphics chip.'),
     h('div', { class: 'knob' },
       h('span', { class: 'mute' }, 'Knob'),
       h('button', { 'aria-label': 'Turn the knob one step back', onclick: () => knobStep(-1) }, '‹'),
