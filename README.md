@@ -4,6 +4,10 @@ A display piece: an LCD inside an old CRT TV cabinet, driven by a Raspberry Pi Z
 through 53 live GPU effects at 30 fps (about 12% CPU), with an old-TV feel (static between clips, a
 switch-off dot, a VCR clock), a channel knob, and a web panel at **http://tube.local**.
 
+| The TV | Playing | Inside |
+|---|---|---|
+| [![The TV on a shelf](docs/photos/cabinet.jpg)](docs/photos/cabinet.jpg) | [![A clip playing with an effect](docs/photos/playing.jpg)](docs/photos/playing.jpg) | [![Pi Zero, LCD driver board and knob encoder inside the cabinet](docs/photos/internals.jpg)](docs/photos/internals.jpg) |
+
 | Clips | Playback |
 |---|---|
 | [![Clips tab](docs/screenshots/clips.png)](docs/screenshots/clips.png) | [![Playback tab](docs/screenshots/playback.png)](docs/screenshots/playback.png) |
@@ -12,7 +16,7 @@ switch-off dot, a VCR clock), a channel knob, and a web panel at **http://tube.l
 |---|---|
 | [![Settings tab](docs/screenshots/settings.png)](docs/screenshots/settings.png) | [![Playback on a phone](docs/screenshots/phone-playback.png)](docs/screenshots/phone-playback.png) |
 
-*Demo clips are generated test patterns. Photos of the TV are coming.*
+*The panel screenshots use generated test-pattern clips.*
 
 ## Features
 
