@@ -301,6 +301,7 @@ async function api(method, url, body) {
                                body: body === undefined ? undefined : JSON.stringify(body) });
   if (r.status === 401) { location.href = '/login'; throw new Error('Signed out'); }
   const j = await r.json().catch(() => ({}));
+  if (j.error && j.error.code === 'too_many_devices') { location.href = '/login?full'; throw new Error(j.error.message); }
   if (!r.ok) throw new Error((j.error && j.error.message) || ('Something went wrong (error ' + r.status + ')'));
   return j;
 }
@@ -751,7 +752,7 @@ async function restartTube() {
   if (!confirm('Restart tube now? The screen goes dark for a few seconds.')) return;
   try { await api('POST', '/api/restart'); } catch (e) { toast(e.message); return; }
   toast('Restarting…');
-  const t = setInterval(() => fetch('/api/state', { headers: { 'X-Requested-With': 'tube' } }).then((r) => { if (r.ok || r.status === 401) { clearInterval(t); location.reload(); } }).catch(() => {}), 1500);
+  const t = setInterval(() => fetch('/api/state', { headers: { 'X-Requested-With': 'tube' } }).then((r) => { if (r.ok || r.status === 401 || r.status === 409) { clearInterval(t); location.reload(); } }).catch(() => {}), 1500);
 }
 $('restartNow').addEventListener('click', restartTube);
 $('restartBtn').addEventListener('click', restartTube);

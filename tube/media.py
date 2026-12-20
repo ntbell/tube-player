@@ -15,9 +15,10 @@ def _tail(text: str, n: int = 400) -> str:
     return text[-n:] if len(text) > n else text
 
 
-# Playlist-style "videos" make ffmpeg open other files or URLs named inside them (a known trick for
-# reading local files into the converted output). Real clips never need them.
-_PLAYLIST_FORMATS = {"hls", "applehttp", "concat", "ffconcat"}
+# Only real video containers, read from the file itself. Playlist-style formats (HLS, DASH, concat...) make
+# ffmpeg open other files or URLs named inside them, a known trick for reading local files.
+SAFE_INPUT = ["-protocol_whitelist", "file", "-format_whitelist",
+              "mov,matroska,webm,avi,gif,apng,mpegts,mpeg,mpegvideo,m4v,h264,hevc,ivf,flv,asf,ogg,dv,rm,nut,mxf,swf"]
 
 
 def _refuse_playlists(path: str):
@@ -33,7 +34,8 @@ def _refuse_playlists(path: str):
 def probe(path: str, cfg: dict) -> dict:
     t = cfg["transcode"]
     _refuse_playlists(path)
-    cmd = [t["ffprobe"], "-v", "error", "-print_format", "json", "-show_streams", "-show_format", path]
+    cmd = [t["ffprobe"], "-v", "error", "-print_format", "json", "-show_streams", "-show_format",
+           *SAFE_INPUT, path]
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
     except FileNotFoundError:
@@ -44,8 +46,6 @@ def probe(path: str, cfg: dict) -> dict:
         raise TubeError("unsupported_format",
                         "This file isn't a video or animation ffmpeg can read: " + _tail(out.stderr.replace(path, "the file"), 200), 415)
     data = json.loads(out.stdout or "{}")
-    if set(str(data.get("format", {}).get("format_name", "")).split(",")) & _PLAYLIST_FORMATS:
-        raise TubeError("unsupported_format", "This file is a playlist, not a video.", 415)
     v = next((s for s in data.get("streams", []) if s.get("codec_type") == "video"), None)
     if not v:
         raise TubeError("unsupported_format", "No video found in this file.", 415)
@@ -104,7 +104,7 @@ def convert(src: str, dst_tmp: str, info: dict, cfg: dict, progress, cancel: thr
     t = cfg["transcode"]
     if allow_copy and can_copy(info, t):
         try:
-            _run_ffmpeg(t, ["-i", src, "-map", "0:v:0", "-c", "copy", "-an", "-sn", "-dn",
+            _run_ffmpeg(t, [*SAFE_INPUT, "-i", src, "-map", "0:v:0", "-c", "copy", "-an", "-sn", "-dn",
                             "-movflags", "+faststart", "-f", "mp4", dst_tmp], info, progress, cancel)
             return True
         except TubeError as e:
@@ -148,8 +148,8 @@ def transcode(src: str, dst_tmp: str, info: dict, cfg: dict, progress, cancel: t
 
 
 def _transcode(src, dst_tmp, info, t, progress, cancel, decoder_args):
-    _run_ffmpeg(t, [*decoder_args, "-i", src, "-an", "-sn", "-dn", "-vf", build_vf(info, t), *t["video_args"],
-                    "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-f", "mp4", dst_tmp], info, progress, cancel)
+    _run_ffmpeg(t, [*decoder_args, *SAFE_INPUT, "-i", src, "-an", "-sn", "-dn", "-vf", build_vf(info, t),
+                    *t["video_args"], "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-f", "mp4", dst_tmp], info, progress, cancel)
 
 
 def _run_ffmpeg(t, args, info, progress, cancel):
@@ -196,7 +196,7 @@ def make_thumbnail(video: str, out_jpg: str, duration: float, cfg: dict):
     th = cfg["thumbnail"]
     ts = max(0.0, duration * random.uniform(0.45, 0.55))
     cmd = [cfg["transcode"]["ffmpeg"], "-nostdin", "-y", "-loglevel", "error", "-ss", f"{ts:.3f}",
-           "-i", video, "-frames:v", "1",
+           *SAFE_INPUT, "-i", video, "-frames:v", "1",
            "-vf", f"scale={th['width']}:{th['height']}:force_original_aspect_ratio=decrease,"
                   f"pad={th['width']}:{th['height']}:(ow-iw)/2:(oh-ih)/2:color=black",
            "-q:v", "5", out_jpg]

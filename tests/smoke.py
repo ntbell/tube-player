@@ -31,7 +31,7 @@ from tube.server import App, make_server  # noqa: E402
 from tube.settings import Settings  # noqa: E402
 from tube.storage import Storage  # noqa: E402
 from tube.store import Store  # noqa: E402
-from tube.util import lowprio  # noqa: E402
+from tube.util import TubeError, lowprio  # noqa: E402
 
 PORT = 18080
 BASE = f"http://127.0.0.1:{PORT}"
@@ -235,6 +235,15 @@ try:
     except Exception as e:
         refused = "playlist" in str(getattr(e, "message", e))
     ok(refused, "a playlist disguised as a video is refused before ffmpeg opens what it names")
+    dash = path_in("dash.upload")
+    open(dash, "w").write('<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" '
+                          'profiles="urn:mpeg:dash:profile:isoff-live:2011"></MPD>')
+    try:
+        media.probe(dash, cfg)
+        why = ""
+    except TubeError as e:
+        why = e.message
+    ok("whitelist" in why, "ffmpeg refuses other formats that name outside files (DASH)")
     cache = path_in("evict-test")
     os.makedirs(cache)
     open(os.path.join(cache, "db.json"), "w").write("x" * 5000)
@@ -259,9 +268,46 @@ try:
     ok(s == 200 and "HttpOnly" in r.headers["Set-Cookie"], "login sets an HttpOnly cookie")
     ok(req("POST", "/api/knob/next", headers={"X-Requested-With": ""})[0] == 403, "POST without the header is blocked")
 
+    def raw_request(head, body=b""):
+        with socket.create_connection(("127.0.0.1", PORT), timeout=30) as c:
+            c.sendall(head.encode() + b"\r\n\r\n" + body)
+            return int(c.makefile("rb").readline().split()[1])
+
+    for length, want in [("-1", 400), ("lots", 400), ("70000", 413)]:
+        ok(raw_request(f"POST /api/login HTTP/1.0\r\nContent-Length: {length}", b"{}") == want,
+           f"Content-Length {length} is refused before the body is read")
+
+    print("device limit")
+    login = lambda: req("POST", "/api/login", {"password": "pw"}, auth=False)
+    s, _, r = login()
+    second = {"Cookie": r.headers["Set-Cookie"].split(";")[0]}
+    ok(s == 200 and req("GET", "/api/status", headers=second)[0] == 200, "a second device gets in")
+    s, j, _ = login()
+    ok(s == 409 and j["error"]["code"] == "too_many_devices", "a third is asked to wait: " + j["error"]["message"])
+    ok(code("GET", "/api/status") == 200 and req("GET", "/api/status", headers=second)[0] == 200, "...and the first two carry on")
+    for token in app.devices:
+        if token != cookie.split("=", 1)[1]:
+            app.devices[token] -= server_mod.DEVICE_IDLE_S  # the second device closed the panel a while ago
+    s, _, r = login()
+    third = {"Cookie": r.headers["Set-Cookie"].split(";")[0]}
+    ok(s == 200, "a place frees up when a device goes quiet")
+    s, _, r = req("GET", "/", headers=second)
+    ok(s == 302 and r.headers["Location"] == "/login?full" and req("GET", "/api/status", headers=second)[0] == 409,
+       "the returning device waits its turn")
+    ok(req("POST", "/api/login", {"password": "pw"}, headers=third)[0] == 200, "signing in again doesn't take an extra place")
+    app.devices.clear()
+    idle = [socket.create_connection(("127.0.0.1", PORT)) for _ in range(server_mod.MAX_OPEN + 6)]
+    idle[-1].settimeout(5)
+    ok(idle[-1].recv(1) == b"", f"connections beyond {server_mod.MAX_OPEN} are closed")
+    for c in idle:
+        c.close()
+    wait(lambda: server.open._value == server_mod.MAX_OPEN, "connections released", 5)
     print("panel page")
     s, body, r = req("GET", "/")
     ok(s == 200 and all(f">{tab}<".encode() in body for tab in ("Clips", "Playback", "Settings")), "page served, tabs present")
+    policy = r.headers["Content-Security-Policy"]
+    ok("frame-ancestors 'none'" in policy and "sha256-" in policy and r.headers["X-Content-Type-Options"] == "nosniff",
+       "browser protections are on")
     for snippet, label in [(b"[hidden] { display:none !important; }", "hidden tabs really are hidden"),
                            (b"color-scheme:dark", "native dark controls"), (b"viewport-fit=cover", "phone safe areas"),
                            (b"@keyframes pulse", "the effect on screen pulses (cheap opacity animation)")]:
@@ -752,17 +798,17 @@ try:
     cfg["allow_advanced_settings"] = False
 
     print("password")
-    ok(code("POST", "/api/password", {"current": "wrong", "new": "newsecret"}) == 401, "wrong current password refused")
-    ok(code("POST", "/api/password", {"current": "pw", "new": "abc"}) == 400, "short password refused")
+    ok(code("POST", "/api/password", {"current": "wrong", "new": "newsecret-1"}) == 401, "wrong current password refused")
+    ok(code("POST", "/api/password", {"current": "pw", "new": "ninechars"}) == 400, "short password refused")
     old_cookie = cookie
-    s, _, r = req("POST", "/api/password", {"current": "pw", "new": "newsecret"})
+    s, _, r = req("POST", "/api/password", {"current": "pw", "new": "newsecret-1"})
     cookie = r.headers["Set-Cookie"].split(";")[0]
     ok(s == 200 and code("GET", "/api/status") == 200, "this device stays signed in")
     cookie, new_cookie = old_cookie, cookie
     ok(code("GET", "/api/status") == 401, "other devices are signed out")
     cookie = new_cookie
-    ok(req("POST", "/api/login", {"password": "newsecret"}, auth=False)[0] == 200, "the new password works")
-    ok(json.load(open(cfg["_overrides_path"]))["password"] == "newsecret" and (os.stat(cfg["_overrides_path"]).st_mode & 0o077) == 0,
+    ok(req("POST", "/api/login", {"password": "newsecret-1"}, auth=False)[0] == 200, "the new password works")
+    ok(json.load(open(cfg["_overrides_path"]))["password"] == "newsecret-1" and (os.stat(cfg["_overrides_path"]).st_mode & 0o077) == 0,
        "it's stored privately in settings.json")
     killed = []
     real_kill = server_mod.os.kill

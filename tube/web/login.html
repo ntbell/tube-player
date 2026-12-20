@@ -14,7 +14,8 @@
   html { -webkit-text-size-adjust:100%; }
   body { margin:0; min-height:100vh; min-height:100dvh; display:grid; place-items:center; background:var(--bg); color:var(--ink);
          font:16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding:env(safe-area-inset-top) 1rem env(safe-area-inset-bottom); }
-  form { width:min(360px, 100%); background:var(--surface); border:1px solid #2D353C; border-radius:12px; padding:1.6rem 1.4rem; }
+  [hidden] { display:none !important; }
+  form, .card { width:min(360px, 100%); background:var(--surface); border:1px solid #2D353C; border-radius:12px; padding:1.6rem 1.4rem; }
   h1 { font-size:2.2rem; margin:0 0 .3rem; letter-spacing:-.03em; }
   h1 span { color:var(--accent); }
   p { margin:0 0 1.2rem; color:var(--mute); }
@@ -36,7 +37,17 @@
   <button type="submit" id="go">Sign in</button>
   <div id="err" role="alert"></div>
 </form>
+<div id="full" class="card" role="status" hidden>
+  <h1>tube<span>.</span></h1>
+  <p>The panel is already open on as many devices as it allows. Close it on one of them and this page lets you in
+     within a minute.</p>
+</div>
 <script>
+if (location.search === '?full') {  // signed in, but every place is taken: go in as soon as one frees up
+  document.getElementById('f').hidden = true;
+  document.getElementById('full').hidden = false;
+  setInterval(async () => { try { if ((await fetch('/api/status')).status !== 409) location.href = '/'; } catch (x) { /* offline: try again */ } }, 5000);
+}
 document.getElementById('f').addEventListener('submit', async (e) => {
   e.preventDefault();
   const err = document.getElementById('err'), go = document.getElementById('go');

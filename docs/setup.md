@@ -68,15 +68,23 @@ If clicks register in random directions, CLK and DT are flipping together: almos
 
 `sudo bash tools/pi-wifi-awake.sh` turns Wi-Fi power saving off, so the panel answers at once.
 
-## 7. Read-only SD card (last)
+## 7. Firewall
+
+`sudo bash tools/pi-firewall.sh` lets only your local network connect to the Pi, SSH included. Downloads still work.
+
+## 8. Read-only SD card (last)
 
 `sudo bash tools/pi-readonly.sh && sudo reboot` makes the card read-only, so a power cut can't damage it, and
 moves tube's data to the USB drive. After that, changes outside the USB drive vanish on reboot; deploys save
 themselves to the card and reboot. Then `sudo bash tools/pi-usb-extras.sh && sudo reboot` keeps yt-dlp (updated
 weekly) and the system logs (at most 50 MB) on the USB drive.
 
+System updates: don't automate them. The read-only card discards them, and a new kernel or graphics driver can
+break playback. Once or twice a year, copy the card, turn the overlay off, update, check the picture, turn it back on.
+
 ## Troubleshooting
 
+- **A drive outside `/mnt`:** add it to `ReadWritePaths=` in `tube.service`; tube can't write anywhere else.
 - **Logs:** `journalctl -u tube` (`-b -1` for the boot before).
 - **Effects, fps and dropped frames:** `sudo -u tube python3 -m tube.diagnose /etc/tube/config.json`.
 - **Screen shows "No signal" instead of going dark:** set Settings → Screen commands to something that switches

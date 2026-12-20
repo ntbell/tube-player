@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import http.cookies
@@ -10,6 +11,7 @@ import os
 import re
 import signal
 import socket
+import threading
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,6 +24,8 @@ log = logging.getLogger("tube.server")
 WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 COOKIE = "tube_session"
 DEFAULT_PASSWORDS = {"", "change-me"}  # the example config's: never accepted for sign-in
+MAX_OPEN = 24  # open connections (each browser opens several)
+DEVICE_IDLE_S = 30  # a device that hasn't asked for anything this long gives up its place (the panel polls)
 
 ROUTES = [
     ("GET", r"^/api/state$", "state"),
@@ -58,6 +62,14 @@ ROUTES = [
 ]
 
 
+def _page_policy(page: bytes) -> str:
+    """Content-Security-Policy: only the page's own script runs, and no other site can embed it."""
+    scripts = re.findall(rb"<script>(.*?)</script>", page.replace(b"\r\n", b"\n"), re.S)
+    hashes = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(s).digest()).decode() + "'" for s in scripts)
+    return (f"default-src 'self'; script-src {hashes}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+            "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+
+
 class App:
     def __init__(self, cfg, store, storage, library, controller, settings, scheduler):
         self.cfg, self.store, self.storage = cfg, store, storage
@@ -71,33 +83,55 @@ class App:
         self.refresh_key()
         self.failures: dict = {}
         self.shutdown = None  # set by make_server
+        self.devices: dict = {}  # sign-in token -> when it was last heard from
+        self.devices_lock = threading.Lock()
         self.static: dict = {}
         for name in ("index.html", "login.html"):
             with open(os.path.join(WEB_DIR, name), "rb") as f:
                 body = f.read()
-            self.static[name] = (body, '"' + hashlib.md5(body).hexdigest() + '"')
+            self.static[name] = (body, '"' + hashlib.md5(body).hexdigest() + '"', _page_policy(body))
 
     def refresh_key(self):
         with open(self.key_path, "rb") as f:
             # Changing the password also invalidates every remembered device.
             self.key = hashlib.sha256(f.read() + self.cfg["password"].encode()).digest()
+        self.devices = {}
 
-    def session_cookie(self) -> str:
-        """A signed, expiring sign-in cookie (Set-Cookie value)."""
+    def _sign(self, text: str) -> str:
+        return hmac.new(self.key, text.encode(), hashlib.sha256).hexdigest()
+
+    def sign_in(self, old: str = "") -> str:
+        """Gives a device a place and a signed, expiring cookie (returns the Set-Cookie value)."""
         age = self.cfg["session_days"] * 86400
-        exp = str(int(time.time() + age))
-        tok = exp + "." + hmac.new(self.key, exp.encode(), hashlib.sha256).hexdigest()
+        body = f"{int(time.time() + age)}-{os.urandom(8).hex()}"  # the random part tells devices apart
+        tok = body + "." + self._sign(body)
+        self.admit(tok, old)
         return f"{COOKIE}={tok}; Max-Age={age}; Path=/; HttpOnly; SameSite=Strict"
 
     def token_ok(self, tok: str) -> bool:
-        exp, _, sig = (tok or "").partition(".")
-        good = hmac.new(self.key, exp.encode(), hashlib.sha256).hexdigest()
-        return exp.isdigit() and int(exp) > time.time() and hmac.compare_digest(sig, good)
+        body, _, sig = (tok or "").partition(".")
+        exp = body.partition("-")[0]
+        return hmac.compare_digest(sig.encode(), self._sign(body).encode()) and int(exp) > time.time()
+
+    def admit(self, tok: str, old: str = ""):
+        """Keeps or takes a place on the panel; refuses a device beyond max_devices. old: the token it replaces."""
+        with self.devices_lock:
+            now = time.monotonic()
+            self.devices = {t: seen for t, seen in self.devices.items() if now - seen < DEVICE_IDLE_S and t != old}
+            limit = self.cfg["max_devices"]
+            if tok not in self.devices and len(self.devices) >= limit:
+                raise TubeError("too_many_devices", f"{limit} device{'s are' if limit > 1 else ' is'} already using the "
+                                "panel. Close it on one of them and wait half a minute.", 409)
+            self.devices[tok] = max(now, self.devices.get(tok, now))
+
+    def heard_from(self, tok: str, when: float):
+        with self.devices_lock:
+            self.devices[tok] = when
 
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "tube"
-    timeout = 120  # protocol is HTTP/1.0: one request per connection, simple and robust
+    timeout = 20  # per read or write; uploads get longer. HTTP/1.0: one request per connection
 
     def log_message(self, fmt, *args):
         log.debug("%s %s", self.address_string(), fmt % args)
@@ -117,8 +151,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        for k, v in (headers or {}).items():
+        for k, v in {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
+                     "Referrer-Policy": "no-referrer", **(headers or {})}.items():
             self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
@@ -129,8 +163,14 @@ class Handler(BaseHTTPRequestHandler):
     def _err(self, e: TubeError):
         self._json({"error": {"code": e.code, "message": e.message}}, e.status)
 
+    def _length(self) -> int:
+        n = self.headers.get("Content-Length") or "0"
+        if not re.fullmatch(r"[0-9]{1,15}", n):  # a negative length would read without limit
+            raise TubeError("bad_request", "Bad Content-Length.")
+        return int(n)
+
     def _body(self) -> dict:
-        n = int(self.headers.get("Content-Length") or 0)
+        n = self._length()
         if n > 65536:
             raise TubeError("too_large", "Request body too large.", 413)
         try:
@@ -142,10 +182,11 @@ class Handler(BaseHTTPRequestHandler):
         return data
 
     def _static(self, name):
-        body, etag = self.app.static[name]
+        body, etag, policy = self.app.static[name]
+        headers = {"ETag": etag, "Cache-Control": "no-cache", "Content-Security-Policy": policy}
         if self.headers.get("If-None-Match") == etag:
-            return self._send(304, b"", "text/html", {"ETag": etag, "Cache-Control": "no-cache"})
-        self._send(200, body, "text/html; charset=utf-8", {"ETag": etag, "Cache-Control": "no-cache"})
+            return self._send(304, b"", "text/html", headers)
+        self._send(200, body, "text/html; charset=utf-8", headers)
 
     def _lan_ok(self) -> bool:
         ip = ipaddress.ip_address(self.client_address[0].split("%")[0])
@@ -153,9 +194,13 @@ class Handler(BaseHTTPRequestHandler):
             ip = ip.ipv4_mapped
         return ip.is_private or ip.is_loopback or ip.is_link_local
 
-    def _authed(self) -> bool:
-        c = http.cookies.SimpleCookie(self.headers.get("Cookie", ""))
-        return COOKIE in c and self.app.token_ok(c[COOKIE].value)
+    def _token(self) -> str:
+        """The sign-in token from the cookie, or "" if there isn't a valid one."""
+        try:
+            c = http.cookies.SimpleCookie(self.headers.get("Cookie", ""))
+        except http.cookies.CookieError:
+            return ""
+        return c[COOKIE].value if COOKIE in c and self.app.token_ok(c[COOKIE].value) else ""
 
     def _dispatch(self, method):
         try:
@@ -166,12 +211,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self._static("login.html")
             if method == "POST" and path == "/api/login":
                 return self.h_login()
-            if not self._authed():
+            token = self._token()
+            if not token:
                 if method == "GET" and not path.startswith("/api/"):
                     return self._send(302, b"", "text/plain", {"Location": "/login"})
                 raise TubeError("unauthorized", "Sign in required.", 401)
             if method != "GET" and self.headers.get("X-Requested-With") != "tube":
                 raise TubeError("forbidden", "Missing X-Requested-With header.", 403)
+            try:
+                self.app.admit(token)
+            except TubeError:
+                if method == "GET" and not path.startswith("/api/"):
+                    return self._send(302, b"", "text/plain", {"Location": "/login?full"})
+                raise
             if method == "GET" and path in ("/", "/index.html"):
                 return self._static("index.html")
             for m, rx, name in ROUTES:
@@ -206,7 +258,7 @@ class Handler(BaseHTTPRequestHandler):
             self.app.failures[ip] = recent
             raise TubeError("bad_password", "Wrong password.", 401)
         self.app.failures.pop(ip, None)
-        self._json({"ok": True}, headers={"Set-Cookie": self.app.session_cookie()})
+        self._json({"ok": True}, headers={"Set-Cookie": self.app.sign_in(self._token())})
 
     # ---- read endpoints ------------------------------------------------
     def h_status(self):
@@ -243,7 +295,7 @@ class Handler(BaseHTTPRequestHandler):
         if not os.path.exists(p):
             raise TubeError("not_found", "No thumbnail yet.", 404)
         with open(p, "rb") as f:
-            self._send(200, f.read(), "image/jpeg", {"Cache-Control": "max-age=86400"})
+            self._send(200, f.read(), "image/jpeg", {"Cache-Control": "private, max-age=86400"})
 
     # ---- effects -------------------------------------------------------
     def h_effects_get(self):
@@ -265,7 +317,13 @@ class Handler(BaseHTTPRequestHandler):
         up = self.app.library.uploads.get(upload_id)
         if not up or up.started:
             raise TubeError("not_found", "That upload isn't expected (it may have expired). Try again.", 404)
-        clip = self.app.library.receive(up, self.rfile, int(self.headers.get("Content-Length") or -1))
+        self.connection.settimeout(120)
+        token = self._token()
+        self.app.heard_from(token, float("inf"))  # keeps its place for the whole upload, even in a background tab
+        try:
+            clip = self.app.library.receive(up, self.rfile, self._length())
+        finally:
+            self.app.heard_from(token, time.monotonic())
         self._json({"clip_id": clip["id"]}, 201)
 
     def h_upload_delete(self, upload_id):
@@ -355,7 +413,7 @@ class Handler(BaseHTTPRequestHandler):
         b = self._body()
         self.app.settings.change_password(str(b.get("current", "")), str(b.get("new", "")))
         # Every other device is signed out; this one gets a fresh cookie.
-        self._json({"ok": True}, headers={"Set-Cookie": self.app.session_cookie()})
+        self._json({"ok": True}, headers={"Set-Cookie": self.app.sign_in()})
 
     def h_restart(self):
         self._json({"ok": True, "message": "Restarting. The panel will be back in a few seconds."})
@@ -391,6 +449,22 @@ def make_server(app: App) -> ThreadingHTTPServer:
     class Server(ThreadingHTTPServer):
         daemon_threads = True
         request_queue_size = 16
+        open = threading.BoundedSemaphore(MAX_OPEN)
+
+        def process_request(self, request, client_address):
+            if not self.open.acquire(blocking=False):
+                return self.shutdown_request(request)
+            try:
+                super().process_request(request, client_address)
+            except BaseException:
+                self.open.release()
+                raise
+
+        def process_request_thread(self, request, client_address):
+            try:
+                super().process_request_thread(request, client_address)
+            finally:
+                self.open.release()
 
     srv = Server((app.cfg["bind"], app.cfg["port"]), Handler)
     srv.app = app

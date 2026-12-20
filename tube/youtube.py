@@ -57,8 +57,8 @@ def fetch_info(url: str, cfg: dict) -> dict:
 def fetch_thumbnail(url: str | None, dest: str) -> bool:
     if not url:
         return False
-    host = (urllib.parse.urlparse(url).hostname or "").lower()
-    if not (host.endswith("ytimg.com") or host.endswith("ggpht.com")):
+    p = urllib.parse.urlparse(url)
+    if p.scheme != "https" or not (p.hostname or "").lower().endswith((".ytimg.com", ".ggpht.com")):
         return False
     try:
         with urllib.request.urlopen(url, timeout=15) as resp:

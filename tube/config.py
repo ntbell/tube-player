@@ -12,6 +12,7 @@ DEFAULTS = {
     "password": "change-me",
     "allow_advanced_settings": False,  # config-file only: lets the Settings tab edit command-running values
     "session_days": 30,
+    "max_devices": 2,  # signed-in devices using the panel at the same time
     "lan_only": True,
     "data_dir": "/var/lib/tube",
     # Storage roots are tried in order: the first one with room wins.

@@ -20,6 +20,8 @@ SCHEMA = [
     S("lan_only", "Only allow devices on your home network", "Network & access", "bool",
       "Blocks any request that doesn't come from your local network."),
     S("session_days", "Stay signed in for (days)", "Network & access", "int", min=1, max=365),
+    S("max_devices", "Devices using the panel at once", "Network & access", "int",
+      "One more is asked to wait until another closes the panel.", min=1, max=20),
     S("bind", "Listen address", "Network & access", "text",
       "0.0.0.0 listens on every network interface.", restart=True, hidden=True),
     S("port", "Port", "Network & access", "int", "The panel's address uses this port after a restart (80 means no port in the address).",
@@ -279,8 +281,8 @@ class Settings:
     def change_password(self, current: str, new: str):
         if not hmac.compare_digest(str(current).encode(), self.cfg["password"].encode()):
             raise TubeError("bad_password", "The current password is wrong.", 401)
-        if len(new) < 6 or len(new) > 200:
-            raise TubeError("bad_settings", "Pick a password of at least 6 characters.")
+        if len(new) < 10 or len(new) > 200:
+            raise TubeError("bad_settings", "Pick a password of at least 10 characters.")
         self.cfg["password"] = new
         self.cfg["_overrides"]["password"] = new
         config.save_overrides(self.cfg)

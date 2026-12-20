@@ -46,5 +46,5 @@ To try the panel on a computer: `TUBE_CONFIG=config.dev.json python3 -m tube` se
 
 ## Security
 
-LAN only, one shared password, plain HTTP: keep it on a home network you trust. Settings that run commands on
-the Pi stay locked unless the config file allows them, and the example password can't be used to sign in.
+LAN only, one shared password, plain HTTP: keep it on a home network you trust, never on the internet. The Pi's
+firewall and the service's sandbox back that up; see [SECURITY.md](SECURITY.md).

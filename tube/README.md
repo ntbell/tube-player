@@ -58,7 +58,8 @@ file has `"allow_advanced_settings": true`.
 
 ## API
 
-JSON. Sign in first; send `X-Requested-With: tube` on everything but GET.
+JSON. Sign in first; send `X-Requested-With: tube` on everything but GET. At most
+`max_devices` (2) signed-in devices at once; others get 409 until one has been quiet for 30 s.
 
 ```
 POST   /api/login {password}                 POST /api/password {current, new}    POST /api/restart
